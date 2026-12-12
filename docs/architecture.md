@@ -947,7 +947,9 @@ The machine's **points** are what a session counts and an exploration seeks:
   point, as no call leaves its step for a later one), a call of an operation ended, an operation
   took one of its error routes (`op_error`), a call took a route of the kind of its window
   (`kind_error`, one per route of a kind) or one of the machine's (`machine_error`, one per
-  route), each a point once whatever operation leaves an error to it, a task was started,
+  route), each a point once whatever operation leaves an error to it, a start of a task was
+  taken, by a message or beside an action's or a call's target (the runtime's probe tells of
+  it, `started`),
   a notification of a kind was sent, the world changed from outside and notified nothing
   (`changed`, one for the machine), a form was valid while its view was the top one: that is
   where an action that needs a valid form is available. A run of a source was turned on, one

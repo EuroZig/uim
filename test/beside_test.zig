@@ -585,6 +585,7 @@ test "a simulation of the reader keeps every invariant, and reaches the ways tha
         .{ .action = .{ .view = .BookView, .action = .@"book.close" } },
         .{ .action = .{ .view = .BookView, .action = .@"book.next" } },
         .{ .action = .{ .view = .BookView, .action = .@"book.reindex" } },
+        .{ .task = .IndexBook },
         .{ .while_running = .IndexBook },
         .{ .once_more = .IndexBook },
     }) |p| if (!found.coverage.has(p)) {

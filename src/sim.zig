@@ -649,7 +649,8 @@ pub fn Simulation(comptime M: type) type {
             /// An operation took the machine's error route of the error, null for its route of any
             /// error. The checks hold that some operation leaves an error to each, where it runs.
             machine_error: ?M.Error,
-            /// The task was started.
+            /// A start of the task was taken, by whatever started it: a message, or an action or
+            /// a call that names it in its `starts` (the runtime's probe tells of it).
             task: M.Task,
             /// A notification of the kind was sent.
             notification: M.NotificationKind,
@@ -1769,6 +1770,7 @@ pub fn Simulation(comptime M: type) type {
                 .source_on => |s| .{ .source_on = s },
                 .source_off => |s| .{ .source_off = s },
                 .source_twice => |s| .{ .source_twice = s },
+                .started => |t| .{ .task = t },
                 .while_running => |t| .{ .while_running = t },
                 .once_more => |t| .{ .once_more = t },
                 .quitting => .quitting,
@@ -2787,7 +2789,6 @@ pub fn Simulation(comptime M: type) type {
                 switch (t.message) {
                     .send => |sent| if (taken) if (sent) |point| sink.reach(point),
                     .notify => |kind| if (taken) sink.reach(.{ .notification = kind }),
-                    .start => |s| if (taken) sink.reach(.{ .task = s.task }),
                     .resolve => |r| {
                         if (comptime !has_effects) unreachable;
                         const effect = (t.asked.get(.{ .id = r.id, .step = r.step }) orelse return).effect;
@@ -2802,7 +2803,8 @@ pub fn Simulation(comptime M: type) type {
                         if (t.asked.get(key)) |asked| sink.reach(.{ .stale = asked.effect });
                     },
                     .end => |e| if (taken) if (e.source) |source| sink.reach(.{ .source_ended = source }),
-                    .cancel, .other => {},
+                    // The probe tells of a start that was taken, whatever started it.
+                    .start, .cancel, .other => {},
                 }
             }
 

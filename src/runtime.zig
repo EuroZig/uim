@@ -1807,6 +1807,10 @@ pub fn Runtime(comptime M: type) type {
             source_off: M.Source,
             /// The source had two runs on at once, or more.
             source_twice: M.Source,
+            /// A start of the task was taken, by whatever started it (`start_task`, a run's
+            /// `post_task`, or an action or a call that names it in its `starts`): a call of it
+            /// began, or the call of it that runs was marked.
+            started: M.Task,
             /// A start of the task that runs once more was taken while a call of it ran: the
             /// call is marked.
             while_running: M.Task,
@@ -4000,14 +4004,18 @@ pub fn Runtime(comptime M: type) type {
                     if (taskDef(task).while_running == .refused) return .already_running;
                     b.once_more = true;
                 }
+                rt.probed(.{ .started = task });
                 rt.probed(.{ .while_running = task });
                 rt.probed(.{ .marked = .{ .task = task, .id = b.request.call.id, .window = id, .again = b.again } });
                 return .marked;
             }
-            return switch (try rt.beginTask(in, task)) {
-                .begun => .begun,
-                .not_available => .not_available,
-            };
+            switch (try rt.beginTask(in, task)) {
+                .begun => {
+                    rt.probed(.{ .started = task });
+                    return .begun;
+                },
+                .not_available => return .not_available,
+            }
         }
 
         /// The call of a task that ended, taken out of the table: one that was marked starts its
