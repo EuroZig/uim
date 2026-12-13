@@ -1,0 +1,28 @@
+#!/bin/sh
+# git's commit-msg hook: a message is a subject of 72 characters at most, and what else there is
+# to say is its body, after an empty line.
+#
+# It refuses a subject that is longer, and a second line that is not empty, which makes the
+# subject and the body's first paragraph one line. A commit git writes for an autosquash, a
+# merge or a revert is let through. `git config core.hooksPath .githooks` turns it on, once a
+# clone; .githooks/commit-msg.test.sh holds what it refuses and what it lets through.
+set -eu
+
+refuse() {
+    printf 'commit-msg: %s\n' "$1" >&2
+    printf '  Write a subject of 72 characters at most, an empty line, then the body.\n' >&2
+    exit 1
+}
+
+# The message as git keeps it: no comments, no empty lines before the subject.
+message=$(grep -v '^#' "$1" | sed '/./,$!d')
+subject=$(printf '%s\n' "$message" | sed -n 1p)
+second=$(printf '%s\n' "$message" | sed -n 2p)
+
+[ -n "$subject" ] || refuse 'the message is empty.'
+case $subject in
+'fixup! '* | 'squash! '* | 'amend! '* | 'Merge '* | 'Revert "'*) exit 0 ;;
+esac
+
+[ -z "$second" ] || refuse 'the line after the subject is not empty.'
+[ "$(printf '%s' "$subject" | LC_ALL=en_US.UTF-8 wc -m)" -le 72 ] || refuse 'the subject is longer than 72 characters.'

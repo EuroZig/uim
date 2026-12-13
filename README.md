@@ -298,6 +298,11 @@ A job of GitHub Actions, `.github/workflows/suite.yml`, runs it on each push to 
 hand, on a Mac GitHub hosts; a run that fails names the seeds of the simulation that failed in
 its summary, and keeps its log.
 
+A commit's message is a subject of 72 characters at most, then an empty line, then its body.
+git's hook `.githooks/commit-msg` refuses another, and is turned on once a clone with
+`git config core.hooksPath .githooks`; `.githooks/commit-msg.test.sh` is run after a change to
+it.
+
 `zig build bench` runs the benchmark, in Debug; `-Doptimize=` runs it in the mode it names, so
 it measures what an app costs in the mode the app is built in: `ReleaseSafe` keeps the library's
 assertions and Zig's safety checks, `ReleaseFast` leaves them out. `zig build shelf-tests` runs the tests of the
