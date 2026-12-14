@@ -343,6 +343,13 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
             }
         }
 
+        /// Do `a` and `b` take the same params from the same fields?
+        fn sameFrom(a: []const m.Target.ParamFrom, b: []const m.Target.ParamFrom) bool {
+            if (a.len != b.len) return false;
+            for (a, b) |x, y| if (x.param != y.param or x.field != y.field) return false;
+            return true;
+        }
+
         /// Do `a` and `b` say the same?
         fn same(a: m.Target, b: m.Target) bool {
             if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
@@ -351,6 +358,7 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
                 .route => |x| x == b.route,
                 .operation => |x| x == b.operation,
                 .open => |x| x == b.open,
+                .open_as => |x| x.kind == b.open_as.kind and sameFrom(x.from, b.open_as.from),
                 .open_each => |x| x == b.open_each,
                 .reopen => |x| x == b.reopen,
                 .reopen_with => |x| x == b.reopen_with,
@@ -635,7 +643,7 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
                 },
                 // The session ends or the window closes; what is left of a message goes on.
                 .quit, .close => if (at.resumes != 0) e.arrive(at, stack, null),
-                .open, .open_each => e.arrive(at, stack, null),
+                .open, .open_as, .open_each => e.arrive(at, stack, null),
                 // An `.openWith` may bring forward the window it is in, which goes on at once.
                 .open_at, .open_with => |o| {
                     // Another window of the kind, or this one, which goes on where its slot is free.

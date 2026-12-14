@@ -4902,6 +4902,12 @@ pub fn Runtime(comptime M: type) type {
                         if (opened.new) return rt.beginWindow(opened.w);
                         return rt.snapshot();
                     },
+                    .open_as => |o| {
+                        const kind = toEnum(M.WindowKind, o.kind);
+                        const opened = try rt.openKind(in, kind, M.takeParams(kind, context, o.from), true);
+                        if (opened.new) return rt.beginWindow(opened.w);
+                        return rt.snapshot();
+                    },
                     .open_at => |o| {
                         const opened = try rt.openKind(in, toEnum(M.WindowKind, o.kind), context, true);
                         const w = opened.w;

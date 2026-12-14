@@ -430,6 +430,9 @@ pub const Target = union(enum) {
     replace: *const Target,
     /// The window of the kind with the params of the context.
     open: Index,
+    /// The window of the kind with the params of the context, each param it names taken from
+    /// the field it names (`def.Target.openAs`).
+    open_as: OpenAs,
     /// The window of the kind, then on in it at the target.
     open_at: OpenAt,
     /// The view, shown as a view target shows it, then on at the target in the same window and
@@ -452,6 +455,10 @@ pub const Target = union(enum) {
     cancel_of: CancelOf,
 
     pub const OpenAt = struct { kind: Index, target: *const Target };
+    pub const OpenAs = struct { kind: Index, from: []const ParamFrom };
+    /// A param of a window taken from a field of the context: the place of each among the
+    /// fields of the context.
+    pub const ParamFrom = struct { param: Index, field: Index };
     pub const CancelOf = struct { operation: Index, target: *const Target };
     pub const Over = struct { view: Index, target: *const Target };
 

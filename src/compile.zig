@@ -63,8 +63,9 @@
 //!   `requires` and the machine's `relations` (`ruledOut` names them), which
 //!   relation doesn't hold in an open view, and which ways of a route each place it is
 //!   reached from takes; `actionConstants`, the constant params of an action as a
-//!   `Context`; and `routeConstants`, those of a case or the `otherwise` of a
-//!   route
+//!   `Context`; `routeConstants`, those of a case or the `otherwise` of a
+//!   route; and `takeParams`, the context an `.openAs` picks its window's
+//!   params from
 //!
 //! Beside `Compiled`: `valueCount`, `valueAt` and `valueIndex` count and
 //! enumerate the values of a type with few (a `bool`, an exhaustive enum, an
@@ -1177,6 +1178,36 @@ pub fn Compiled(comptime d: def.Machine) type {
                 },
             }
             return .{};
+        }
+
+        /// `context` with each param of the kind `kind` that `from` names set to the field of
+        /// the context it names, null where that is: the context an `.openAs` picks the params
+        /// of its window from.
+        pub fn takeParams(kind: WindowKind, context: Context, from: []const m.Target.ParamFrom) Context {
+            @setEvalBranchQuota(quota);
+            var out = context;
+            switch (kind) {
+                inline else => |k| {
+                    const Params = @FieldType(Window, @tagName(k));
+                    if (@typeInfo(Params) != .@"struct") return out;
+                    inline for (@typeInfo(Params).@"struct".field_names) |name| {
+                        const param = comptime std.meta.fieldIndex(Context, name).?;
+                        for (from) |p| if (p.param == param) {
+                            @field(out, name) = fieldOfType(@FieldType(Context, name), context, p.field);
+                        };
+                    }
+                },
+            }
+            return out;
+        }
+
+        /// The field of `context` at `index` among its fields, which is a `T`.
+        fn fieldOfType(comptime T: type, context: Context, index: m.Index) T {
+            const s = @typeInfo(Context).@"struct";
+            inline for (s.field_names, s.field_types, 0..) |name, F, i| {
+                if (F == T) if (i == index) return @field(context, name);
+            }
+            unreachable;
         }
 
         /// The constant `params` of the case at `case` of `route`, or of its `otherwise` if
@@ -3284,6 +3315,10 @@ pub fn Compiled(comptime d: def.Machine) type {
                 // The action holds it (`m.Action.question`); check.zig refuses it anywhere else.
                 .answer, .cancel => return .stay,
                 .open => return .{ .open = kindIndex(t.name.?, at) },
+                .open_as => {
+                    const kind = kindIndex(t.name.?, at);
+                    return .{ .open_as = .{ .kind = kind, .from = paramsFrom(kind, t.from.?, at) } };
+                },
                 .open_each => return .{ .open_each = kindIndex(t.name.?, at) },
                 .reopen => return .{ .reopen = kindIndex(t.name.?, at) },
                 .reopen_with => return .{ .reopen_with = kindIndex(t.name.?, at) },
@@ -3313,6 +3348,41 @@ pub fn Compiled(comptime d: def.Machine) type {
                     @compileError(at ++ ": \"" ++ @tagName(t.name.?) ++ "\" is not a view, a route or an operation"),
             };
             return if (t.replaces) .{ .replace = &named } else named;
+        }
+
+        /// The params of the kind `kind` an `.openAs` at `at` takes from other fields of the
+        /// context, `from`: each a param of the kind, taken from a field some view, operation or
+        /// payload declares, of the param's type up to `?`.
+        fn paramsFrom(
+            comptime kind: m.Index,
+            comptime from: def.Constants,
+            comptime at: []const u8,
+        ) []const m.Target.ParamFrom {
+            const kind_name = kind_names[kind];
+            const Params = if (d.windows.len == 0) struct {} else d.windows[kind].params orelse struct {};
+            const literal = from.value();
+            var out: []const m.Target.ParamFrom = &.{};
+            for (from.names()) |param| {
+                const here = at ++ ".openAs." ++ param;
+                if (!@hasField(Params, param))
+                    @compileError(here ++ ": the window " ++ kind_name ++ " has no param \"" ++ param ++ "\"");
+                if (@FieldType(from.Literal, param) != def.Name)
+                    @compileError(here ++ ": it names a field of the context, as `." ++ param ++ " = .field`");
+                const field = @tagName(@field(literal, param));
+                if (!@hasField(Context, field)) @compileError(
+                    here ++ ": no view, operation or payload declares the param \"" ++ field ++ "\"",
+                );
+                const P = @FieldType(Context, param);
+                const F = @FieldType(Context, field);
+                if (P != F) @compileError(here ++ ": it is a " ++ @typeName(check.Bare(P)) ++
+                    ", but the param \"" ++ field ++ "\" it is taken from is a " ++ @typeName(check.Bare(F)));
+                out = out ++ .{m.Target.ParamFrom{
+                    .param = std.meta.fieldIndex(Context, param).?,
+                    .field = std.meta.fieldIndex(Context, field).?,
+                }};
+            }
+            const done = out;
+            return done;
         }
 
         /// The place of the kind of window `name` among the kinds.

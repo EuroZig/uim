@@ -303,10 +303,11 @@ A **target** says where to go next. It can be any of these:
 - `.replace(.Name)`: Close the top view unless it's a main view, then continue with the view,
   route or operation of that name. Used when a result dialog takes the place of the dialog that
   caused it (a sync conflict)
-- `.open(.Kind)`, `.openAt(.Kind, target)`, `.openEach(.Kind)`, `.openWith(.Kind, target)`,
-  `.reopen(.Kind)`, `.reopenWith(.Kind)` and `.close`: Open a window, bring it to the front, go
-  on in it, go on in the window of what a call found, give the window the machine is in other
-  params, of the context or of what a call found, and close it (section 3.5)
+- `.open(.Kind)`, `.openAs(.Kind, .{ .param = .field })`, `.openAt(.Kind, target)`,
+  `.openEach(.Kind)`, `.openWith(.Kind, target)`, `.reopen(.Kind)`, `.reopenWith(.Kind)` and
+  `.close`: Open a window or bring it to the front, with a param taken from a field of another
+  name, go on in it, go on in the window of what a call found, give the window the machine is in
+  other params, of the context or of what a call found, and close it (section 3.5)
 - `.over(.View, target)`: Show the view as `.to(.View)` shows it, then go on at `target` in the
   same window and message, with the same context, the view now on top (section 3)
 - `.answer` and `.cancel`: Only as the `do` of an action of a view an operation asks with
@@ -325,8 +326,8 @@ A **target** says where to go next. It can be any of these:
 `.back`, `.home`, `.stay`, `.replace`, `.over` and a view act in the window the machine is in.
 What runs in no window, the start, the app's actions and tasks and what they lead to, goes on
 only to
-`.open`, `.openAt`, `.openEach`, `.openWith`, `.quit`, `.stay`, which shows the windows again, a
-route or an operation; a `.cancelOf` goes on as its target does.
+`.open`, `.openAs`, `.openAt`, `.openEach`, `.openWith`, `.quit`, `.stay`, which shows the
+windows again, a route or an operation; a `.cancelOf` goes on as its target does.
 
 ## 3. Views and the view stack
 
@@ -634,7 +635,9 @@ Params carry context from one view to the next, such as the note a context menu 
   holds never reaches a view that reads another meaning into it. An action can't clear a param.
   `MoveNoteDialog` holds the `folder` to move into, and `CreateFolderDialog` the `parent` to
   create in. Opened by `folder.new.open` of `MoveNoteDialog`, `CreateFolderDialog` has no
-  `parent` and creates the folder at the top level, not inside the one to move into.
+  `parent` and creates the folder at the top level, not inside the one to move into. A window
+  whose param is named for its own meaning is opened from a field of another name with
+  `.openAs` (section 3.5).
 - **Forms.** A param of a view with a form fills the field of its name when the form opens
   with `uim.FormStore(M).openFor` (section 8), so a dialog's param and the field it fills share
   a name and a type.
@@ -806,6 +809,20 @@ document and many at once.
   stays as it is with the error that was being routed.
   The window's concurrent calls and tasks go on over a `.reopen`, with the window they were made
   in, and its counts of edits and refusals are kept. `.close` closes the window it is reached in.
+- **A param of another name.** `.openAs(.Kind, .{ .param = .field })` does what `.open(.Kind)`
+  does, with each param it names taken from the field of the context it names, null where that
+  is, and every other param of the kind from the field of its own name:
+  ```zig
+  .{ .name = .@"folder.open", .do = .openAs(.Folder, .{ .folder = .subfolder }) },
+  ```
+  A view that holds the `subfolder` its menu is on, in a window of the kind `Folder` whose params
+  are `struct { folder: []const u8 }`, opens the window of that subfolder, where `.open(.Folder)`
+  would take the `folder` of the window it is in and bring that one to the front. So a param
+  keeps one meaning (section 3.2): the menu's field is no `folder`, and the context keeps its
+  fields as they are, for what follows the action and for no view or operation the rename
+  reaches. Each param it names is one of the kind's, taken from a field some view, operation or
+  payload declares, of the param's type up to `?`; a required one is supplied where its field
+  is, and not by the field of its own name (section 9).
 - **What a call found.** `.reopenWith(.Kind)` gives the window of a call that is done the params
   of `Kind` the app core's `reopens(op, call)` reads from the call's request and what it kept,
   such as the path of a document a call made, which is in no context; it then does what `.reopen`
@@ -2057,6 +2074,9 @@ A machine is checked when the core is compiled. Zig's compiler checks what Zig c
 - The machine has the shape of `uim.Machine`, and a type it names exists.
 - A constant in an action's `params`, or in the `params` of a way of a route, fits the param of
   that name, and names a param some view or operation declares.
+- A param an `.openAs` names is one of its kind's, taken from a field some view, operation or
+  payload declares, of the param's type up to `?`, such as `app.actions.go.openAs.shelf: it is
+  a u8, but the param "pick" it is taken from is a []const u8`.
 - A condition's function reads its parameters as their types say.
 - A condition that is tried at compile time (section 6) runs there. One whose function can't,
   as one that reads a global `var`, fails with `unable to resolve comptime value` at the line
@@ -2259,8 +2279,9 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   as a `?T`, or the view holds as one, counts where the action's `when` proves it: where the
   condition holds for no value of what it reads with the param null, tried at compile time
   (section 6). Each way is followed with what it supplies. A window opened or reopened needs the
-  required params of its kind the same way. `start`, a task of the app and a `requires` supply
-  none but the window's.
+  required params of its kind the same way; a param an `.openAs` takes from another field is
+  supplied where that field is. `start`, a task of the app and a `requires` supply none but the
+  window's.
 - `texts` is not a struct, has a field, or declares something that is not a constant text; a
   text is not UTF-8 or holds a zero byte. The `text` of an enum among the types that cross is
   not `fn (E) []const u8`, the `text` of a union is not `fn (std.meta.Tag(U)) []const u8`, or

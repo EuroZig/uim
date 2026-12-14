@@ -46,6 +46,7 @@ pub fn build(b: *std.Build) void {
         "test/sometimes_test.zig",             "test/directed_test.zig",           "test/relations_test.zig",
         "test/world_step_test.zig",            "test/ending_test.zig",             "test/open_with_test.zig",
         "test/on_edit_test.zig",               "test/over_test.zig",               "test/beside_test.zig",
+        "test/open_as_test.zig",
     }) |path| {
         const tests = b.addTest(.{
             .root_module = b.createModule(.{
@@ -526,6 +527,20 @@ pub fn build(b: *std.Build) void {
             .name = "open_with_of_concurrent",
             .@"error" = "error: operations.Op.Make: a .openWith follows a blocking operation alone: " ++
                 "a concurrent one follows its then when its call is made, before the call found anything",
+        },
+        .{
+            .name = "open_as_unknown_param",
+            .@"error" = "error: app.actions.go.openAs.row: the window Shelf has no param \"row\"",
+        },
+        .{
+            .name = "open_as_unknown_field",
+            .@"error" = "error: app.actions.go.openAs.shelf: no view, operation or payload declares " ++
+                "the param \"missing\"",
+        },
+        .{
+            .name = "open_as_of_another_type",
+            .@"error" = "error: app.actions.go.openAs.shelf: it is a u8, but the param \"pick\" it is taken " ++
+                "from is a []const u8",
         },
         .{
             .name = "reopen_with_two_kinds",

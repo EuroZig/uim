@@ -840,6 +840,7 @@ pub fn Simulation(comptime M: type) type {
             var any_close = false;
             for (all_targets) |t| switch (t) {
                 .open, .open_each => |k| opens[k] = true,
+                .open_as => |x| opens[x.kind] = true,
                 .open_at, .open_with => |x| opens[x.kind] = true,
                 .reopen, .reopen_with => |k| reopens[k] = true,
                 .close => any_close = true,
@@ -1376,6 +1377,7 @@ pub fn Simulation(comptime M: type) type {
                     .replace => |inner| out = partsOf(inner.*),
                     .cancel_of => |x| out = partsOf(x.target.*),
                     .open, .open_each, .reopen, .reopen_with => |k| out = partsOf(tables.windows[k].start),
+                    .open_as => |x| out = partsOf(tables.windows[x.kind].start),
                     .open_at, .open_with => |x| {
                         out = partsOf(tables.windows[x.kind].start);
                         const inner = partsOf(x.target.*);

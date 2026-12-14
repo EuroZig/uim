@@ -187,9 +187,9 @@ pub const Window = struct {
 
 /// Where to go next: `.to(.Name)` for a view, a route or an operation,
 /// `.back`, `.home`, `.stay`, `.quit`, `.replace(.Name)`, or a target of the
-/// windows: `.open(.Kind)`, `.openAt(.Kind, target)`, `.openEach(.Kind)`,
-/// `.openWith(.Kind, target)`, `.reopen(.Kind)`, `.reopenWith(.Kind)` and
-/// `.close`; as the `do` of
+/// windows: `.open(.Kind)`, `.openAs(.Kind, .{ .param = .field })`,
+/// `.openAt(.Kind, target)`, `.openEach(.Kind)`, `.openWith(.Kind, target)`,
+/// `.reopen(.Kind)`, `.reopenWith(.Kind)` and `.close`; as the `do` of
 /// an action of a view an operation asks with, `.answer` and `.cancel`; and,
 /// as the `do` of any other action, `.cancelOf(.Op, target)`.
 pub const Target = struct {
@@ -200,6 +200,7 @@ pub const Target = struct {
         stay,
         quit,
         open,
+        open_as,
         open_at,
         over,
         open_each,
@@ -219,6 +220,8 @@ pub const Target = struct {
     /// Where `.openAt` and `.openWith` go on in the window, where `.over` goes on over its view,
     /// and where `.cancelOf` goes on.
     at: ?*const Target = null,
+    /// The fields of the context the params of `.openAs` take, by the params' names.
+    from: ?Constants = null,
 
     /// Close the top view. The bottom main view is never closed.
     pub const back: Target = .{ .where = .back };
@@ -252,6 +255,13 @@ pub const Target = struct {
     /// front where it is open, opened at its kind's `start` where not.
     pub fn open(kind: Name) Target {
         return .{ .where = .open, .name = kind };
+    }
+
+    /// As `open`, with each param `from` names taken from the field of the context it names, a
+    /// struct literal `.{ .repository = .folder }`, and every other param from the field of its
+    /// own name. The context is left as it is.
+    pub fn openAs(kind: Name, comptime from: anytype) Target {
+        return .{ .where = .open_as, .name = kind, .from = .of(from) };
     }
 
     /// As `open`, and then on in that window at `at`, where its slot is free.
@@ -488,8 +498,8 @@ pub const Action = struct {
     stops: []const Name = &.{},
 };
 
-/// The constant params of an action, or of a case or the `otherwise` of a route: a struct
-/// literal with a field per param.
+/// The constant params of an action, or of a case or the `otherwise` of a route, or the fields
+/// of the context the params of an `.openAs` take: a struct literal with a field per param.
 pub const Constants = struct {
     Literal: type,
     ptr: *const anyopaque,

@@ -564,7 +564,7 @@ window (`Runtime(M).One`).
     `test/app_error_test.zig`, `test/task_errors_test.zig`, `test/time_test.zig`,
     `test/late_types_test.zig`, `test/cancel_of_test.zig`, `test/model_opens_test.zig`,
     `test/payload_names_test.zig`, `test/under_test.zig`, `test/over_test.zig`,
-    `test/beside_test.zig`
+    `test/beside_test.zig`, `test/open_as_test.zig`
 - App core
   - What: **Journeys**: send an action, check each effect its call asks for, resolve it with a
     prepared result, check the view, view model and state
@@ -611,6 +611,7 @@ window (`Runtime(M).One`).
     `test/app_given_sim_test.zig` (the condition of an app action, answered in no window),
     `test/open_with_test.zig` (the windows calls in no window found, opened or brought forward
     and gone on in), `test/over_test.zig` (what the target of an `.over` shows over its view),
+    `test/open_as_test.zig` (the windows an `.openAs` opens with params of fields of other names),
     `test/relations_test.zig` (the reasons a relation rules out, of the state, a window's and a
     projection, and of a condition of more combinations than the trial counts, no points and
     named so, and a core that breaks one failing a session), and on a

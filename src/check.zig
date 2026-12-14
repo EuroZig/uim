@@ -1787,7 +1787,7 @@ fn Checker(comptime compiled: Types) type {
                 .stay => null,
                 .back, .home, .quit, .close => "." ++ @tagName(target),
                 .replace => ".replace",
-                .open, .open_at, .open_each, .open_with, .reopen, .reopen_with => "a target of the windows",
+                .open, .open_as, .open_at, .open_each, .open_with, .reopen, .reopen_with => "a target of the windows",
                 .cancel_of => ".cancelOf",
                 .view => |v| viewUndoes(t, rank, v),
                 .over => |o| viewUndoes(t, rank, o.view) orelse overUndoes(t, o.view, o.target.*, seen),
@@ -2171,10 +2171,14 @@ fn Checker(comptime compiled: Types) type {
                 const params_from: ?m.Index = switch (next.target) {
                     .open, .reopen => |k| k,
                     .open_at => |o| o.kind,
+                    .open_as => |o| o.kind,
                     else => null,
                 };
                 if (params_from) |k| {
-                    const missing = kind_required[k] & ~given;
+                    const missing = kind_required[k] & ~if (next.target == .open_as)
+                        takenFrom(given, next.target.open_as.from)
+                    else
+                        given;
                     if (missing != 0) return say(at, "reaches the window {s} without its required params: {s}", .{
                         c.t.windows[k].name,
                         listOf(missing),
@@ -2214,6 +2218,17 @@ fn Checker(comptime compiled: Types) type {
                 }
             }
             return null;
+        }
+
+        /// What `given` supplies of the params of a window an `.openAs` takes from other fields,
+        /// `from`: each it names where its field is supplied, and each other of its own name.
+        fn takenFrom(comptime given: Names, comptime from: []const m.Target.ParamFrom) Names {
+            var out = given;
+            for (from) |p| {
+                const param = @as(Names, 1) << p.param;
+                out = if (given >> p.field & 1 != 0) out | param else out & ~param;
+            }
+            return out;
         }
 
         /// The names of the params of `names`, in a list.
@@ -2441,7 +2456,8 @@ fn nodeOf(comptime t: *const m.Tables, comptime target: m.Target) ?usize {
         .cancel_of => |x| nodeOf(t, x.target.*),
         // An `.over`'s view and what it goes on at are followed apart.
         .over => null,
-        .back, .home, .stay, .quit, .open, .open_at, .open_each, .open_with, .reopen, .reopen_with, .close => null,
+        .back, .home, .stay, .quit, .close => null,
+        .open, .open_as, .open_at, .open_each, .open_with, .reopen, .reopen_with => null,
     };
 }
 
@@ -2450,6 +2466,7 @@ fn nodeOf(comptime t: *const m.Tables, comptime target: m.Target) ?usize {
 pub fn kindOpened(comptime target: m.Target) ?m.Index {
     return switch (target) {
         .open, .open_each, .reopen, .reopen_with => |k| k,
+        .open_as => |o| o.kind,
         .open_at, .open_with => |o| o.kind,
         else => null,
     };
@@ -2614,6 +2631,7 @@ fn placesWalked(comptime t: *const m.Tables) Walked {
             .open, .open_each, .reopen, .reopen_with => |k| {
                 todo = todo ++ .{Hop{ .target = t.windows[k].start, .kind = k }};
             },
+            .open_as => |o| todo = todo ++ .{Hop{ .target = t.windows[o.kind].start, .kind = o.kind }},
             .open_at, .open_with => |o| todo = todo ++ .{
                 Hop{ .target = t.windows[o.kind].start, .kind = o.kind },
                 Hop{ .target = o.target.*, .kind = o.kind },
