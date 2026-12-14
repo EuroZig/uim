@@ -11,6 +11,7 @@ when the machine needs it, when the runtime calls it, on which thread, and what 
 - [Views and windows](#views-and-windows): `viewModel`, `appErrorModel`, `slice`, `onOpen`,
   `onClose`, `onOpenWindow`, `onCloseWindow`, `opens`
 - [Forms](#forms): `validate`, `edit`, `onRefused`
+- [Actions](#actions): `onAction`
 - [Calls](#calls): `prepare`, `subject`, `step`, `applyError`, `onProgress`, `doing`, `reopens`
 - [Withheld actions](#withheld-actions): `whyNot`
 - [Changes from outside](#changes-from-outside): `onExternal`, `sources`, `onSourceEnded`
@@ -40,7 +41,7 @@ the core's type: `core.viewModel(arena, view, …)`.
   hook may be called more than once for the same model, and its answer is kept no longer than
   the entry says.
 - **The other hooks change the model**: `step`, `applyError`, `onProgress`, `edit`, `onRefused`,
-  `onOpen`, `onClose`, `onOpenWindow`, `onCloseWindow`, `onExternal` and `onSourceEnded` take
+  `onAction`, `onOpen`, `onClose`, `onOpenWindow`, `onCloseWindow`, `onExternal` and `onSourceEnded` take
   `*Core`. After each, the runtime forgets the live state, the answers of the projections, what
   the actions are given and what `validate` said, and asks again where it needs them.
 - **One thread at a time.** The runtime is not thread-safe, and every hook runs on the thread
@@ -286,6 +287,37 @@ pub fn onRefused(c: *Core, comptime form: M.Form, window: M.WindowRef) void
 - A submit, an action with `valid_form`, was refused by the form of the top view, as it was not
   valid. The top view is shown again after it, so an app core that shows more of a form after a
   submit, such as the errors of its quiet fields, does so here.
+
+## Actions
+
+**`onAction`**
+
+```zig
+pub fn onAction(
+    c: *Core,
+    comptime action: M.Action,
+    window: ?M.WindowRef,
+    view: ?M.View,
+    payload: M.PayloadOf(action),
+) void
+```
+
+- Optional; without it the app core hears of no action as it is taken.
+- An action the runtime takes, before what it does: before the views over the view that takes it
+  close, its tasks stop or start, its target is resolved or its question ends. So an app core
+  keeps a record of what the person did, beside the calls `step` hears of.
+- Called for each action taken: one the shell sends, the answer to a question, one an edit sends
+  (`on_edit`), after `edit`, and a submit that the form then refuses, before `onRefused`.
+  `window` and `view` are the window and the view that take it, a view under transient views
+  where it takes it; both are null for an action of the app, which acts in no window, and `view`
+  is null in a window that shows no view.
+- Not called for a message the runtime refuses, an action that is not available, withheld, stale,
+  of no view open or with a payload of another type: the runtime takes nothing there, and a
+  message it refuses changes nothing of the app core, which the simulator holds
+  ([simulation.md](simulation.md)); a log holds the message either way.
+- `payload` is the payload sent, of the action's type. A `uim.Secret` in it holds the text typed
+  and is of its own type, so the app core leaves it out of what it keeps, or keeps what a log
+  keeps of it, `secret.logged()`; a replay of a log hands the hook that.
 
 ## Calls
 

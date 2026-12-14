@@ -891,6 +891,11 @@ pub fn Compiled(comptime d: def.Machine) type {
             return @unionInit(Payload, payload_names[payload_case[@backingInt(action)]], payload);
         }
 
+        /// `payload`, the case of `Payload` that `action` takes, as the type it names.
+        pub fn payloadAs(comptime action: Action, payload: Payload) PayloadOf(action) {
+            return @field(payload, payload_names[payload_case[@backingInt(action)]]);
+        }
+
         /// The case of `Payload` of each action, by its index: that of the
         /// type the action names wherever it is declared, `none` for none.
         /// The checks refuse an action declared with two payload types.

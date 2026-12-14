@@ -122,7 +122,8 @@ The API of each part is described at the top of its file and on its declarations
   machine that names none, which a test that drives it reads (`One`), and
   `App.of(&impl)` for the hooks of an app core ([docs/hooks.md](docs/hooks.md)), each handed the
   window it is about, each called with the types of the operation, view, list or form it is for,
-  the hooks that only read on a `*const` app core, and what
+  the hooks that only read on a `*const` app core, each action taken told to the app core
+  before what it does (`onAction`), and what
   `validate` says of a form (`Checked(form)`), whose fields are each valid, quiet or in error
   (`FieldState`), and the `Shown` event, with an entry for each open window (`OpenWindow`), each
   with an entry for each open view (`OpenView`), each

@@ -992,6 +992,9 @@ pub fn Runtime(comptime M: type) type {
                     usize,
                 ) ?[]const M.Item,
                 edit: *const fn (*anyopaque, M.WindowRef, M.Fields) void,
+                /// Null where the implementation declares no `onAction`: an action taken then keeps
+                /// what the reading hooks answered, as no hook changed the model.
+                onAction: ?*const fn (*anyopaque, ?M.WindowRef, ?M.View, M.Action, M.Payload) void,
                 onRefused: *const fn (*anyopaque, M.WindowRef, M.Form) void,
                 validate: *const fn (Allocator, *const anyopaque, M.WindowRef, M.Form) CheckedForm,
                 onOpen: *const fn (*anyopaque, M.WindowRef, Frame) void,
@@ -1134,6 +1137,13 @@ pub fn Runtime(comptime M: type) type {
             ///   kept. It is the `doing` of the call's entry in the event, which is empty without
             ///   the hook.
             /// - `edit(comptime form, window, fields: M.FieldsOf(form)) void`.
+            /// - `onAction(comptime action, window: ?M.WindowRef, view: ?M.View, payload:
+            ///   M.PayloadOf(action)) void`: an action the runtime takes, before what it does: one
+            ///   the shell sent, an answer to a question, one an edit sends (`on_edit`) and a
+            ///   submit the form then refuses, in the window and by the view that take it, both
+            ///   null for an action of the app. A message the runtime refuses is not one: the
+            ///   hook is not called for it. The payload is the one sent, a `uim.Secret` in it
+            ///   with its text, of its own type.
             /// - `onRefused(comptime form, window) void`: the form of the top view of the window
             ///   refused a submit, an action with `valid_form`, because it was not valid. The top
             ///   view is shown again after it, so an app core that shows more of a form after a
@@ -1380,6 +1390,17 @@ pub fn Runtime(comptime M: type) type {
                             inline else => |of_form, form| self(p).edit(form, window, of_form),
                         }
                     }
+                    fn onAction(
+                        p: *anyopaque,
+                        window: ?M.WindowRef,
+                        view: ?M.View,
+                        action: M.Action,
+                        payload: M.Payload,
+                    ) void {
+                        switch (action) {
+                            inline else => |a| self(p).onAction(a, window, view, M.payloadAs(a, payload)),
+                        }
+                    }
                     fn onRefused(p: *anyopaque, window: M.WindowRef, form: M.Form) void {
                         if (comptime noCase(M.Fields) or !@hasDecl(T, "onRefused")) return;
                         switch (form) {
@@ -1504,6 +1525,7 @@ pub fn Runtime(comptime M: type) type {
                         .whyNot = whyNot,
                         .slice = sliceHook,
                         .edit = editHook,
+                        .onAction = if (@hasDecl(T, "onAction")) onAction else null,
                         .onRefused = onRefused,
                         .validate = validate,
                         .onOpen = onOpen,
@@ -3244,6 +3266,7 @@ pub fn Runtime(comptime M: type) type {
             w.slot.clearError();
             typed.merge(&context, M.actionConstants(.of(info), info.place));
             typed.merge(&context, payload);
+            rt.told(w, frame.view, action, payload);
             rt.besideOf(w.id, info.def.stops, info.def.starts);
             return try rt.resolveTarget(w, info.def.do, action, payload, context, info.def.then, null, null);
         }
@@ -3811,6 +3834,8 @@ pub fn Runtime(comptime M: type) type {
                 typed.merge(&context, f.params);
                 rt.mergeGiven(&context, w, at.?, f.view, info);
             }
+            // The app core hears of it before the views over the view that takes it close.
+            rt.told(w, if (frame) |f| f.view else null, action, payload);
             // The transient views over the view that takes it close.
             if (at) |i| while (w.stack.len > i + 1) rt.pop(w);
             if (refused != null and refused.? == .form) return rt.refuseSubmit(w, frame.?.view);
@@ -3844,7 +3869,16 @@ pub fn Runtime(comptime M: type) type {
                 .busy, .form => return reject(message, .busy, "the window is closing"),
             };
             if (wrongPayload(a, info, payload)) |ev| return ev;
+            rt.told(w, if (w.top()) |f| f.view else null, action, payload);
             return rt.quit(null);
+        }
+
+        /// The app core hears of the action `action` with `payload`, taken in `w` by the view
+        /// `view`, or by the app in no window for null, before what it does (`App.onAction`).
+        fn told(rt: *Self, w: ?*const Window, view: ?M.View, action: M.Action, payload: M.Payload) void {
+            const hook = rt.app.vtable.onAction orelse return;
+            hook(rt.app.ptr, if (w) |open| open.ref() else null, view, action, payload);
+            rt.changed();
         }
 
         /// The rejection of the action `info` sent with `payload` of another case than the
@@ -3939,6 +3973,7 @@ pub fn Runtime(comptime M: type) type {
             typed.merge(&context, M.actionConstants(.app, info.place));
             typed.merge(&context, payload);
             // An action of the app acts in no window.
+            rt.told(null, null, action, payload);
             rt.besideOf(null, info.def.stops, info.def.starts);
             if (info.def.do == .quit) return rt.quit(to);
             return rt.resolveTarget(null, info.def.do, action, payload, context, info.def.then, null, null);

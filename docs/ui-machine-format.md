@@ -900,7 +900,8 @@ document and many at once.
   in. The app core gives it with `windowState(kind, window, running)`, asked once per message for
   each window a condition reads it in.
 - **Hooks.** Each hook is handed the window it is about, or none: `viewModel`, `validate`, `edit`,
-  `onRefused`, `onOpen`, `onClose`, `whyNot` and `slice` get the window of the view, and
+  `onRefused`, `onOpen`, `onClose`, `whyNot` and `slice` get the window of the view, `onAction`
+  the window that takes the action, none for an action of the app, and
   `project` the window a condition reads it in, none in a route reached in no window; a
   call has `call.window`, the window it was made in, null for none; `onExternal`, `sources` and
   `onSourceEnded` get the window of the run, null for a source of the app or a `notify`;

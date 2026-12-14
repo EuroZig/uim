@@ -170,11 +170,14 @@ beside the word:
 
 1. The shell sends a user action: `send(window, action, payload)`, to the window it acts in, or
    to the app with no window for an item of the menu bar that needs none.
-2. The runtime checks it (is the action available, does the payload match) and resolves the
-   machine's targets. Most actions end at a view, and the runtime returns
-   `Shown(stack, actions, …)`: an entry for each open view, with its view model. A target that
-   shows a view and goes on over it (`.over`) places the view as a view target does and resolves
-   its second target in the same loop, the view on top, so one `Shown` carries both.
+2. The runtime checks it (is the action available, does the payload match), tells the app core
+   of an action it takes before what the action does (`App.onAction`), so the app core can keep a
+   record of what the person did, and resolves the machine's targets. An action it refuses is
+   told to no one but the shell, as a `Rejected` event, and changes nothing. Most actions end at
+   a view, and the runtime returns `Shown(stack, actions, …)`: an entry for each open view, with
+   its view model. A target that shows a view and goes on over it (`.over`) places the view as a
+   view target does and resolves its second target in the same loop, the view on top, so one
+   `Shown` carries both.
 3. If the machine reaches an **operation**, the runtime makes a **call** of it, and the app core
    makes the call's **request** from the model once (`App.prepare`): what the call is to do, with
    every value it needs. `prepare` only reads: what the call changes when it starts, its first
@@ -612,6 +615,8 @@ window (`Runtime(M).One`).
     `test/open_with_test.zig` (the windows calls in no window found, opened or brought forward
     and gone on in), `test/over_test.zig` (what the target of an `.over` shows over its view),
     `test/open_as_test.zig` (the windows an `.openAs` opens with params of fields of other names),
+    `test/on_action_test.zig` (each action taken told to the app core before what it does, none
+    the runtime refuses, the same in a replay of its log),
     `test/relations_test.zig` (the reasons a relation rules out, of the state, a window's and a
     projection, and of a condition of more combinations than the trial counts, no points and
     named so, and a core that breaks one failing a session), and on a
