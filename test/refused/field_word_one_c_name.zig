@@ -4,10 +4,12 @@
 const std = @import("std");
 const uim = @import("uim");
 
+const Language = enum { english };
+
 const Note = struct {
     title: ?[]const u8 = null,
 
-    pub fn hint(_: std.meta.FieldEnum(Note)) []const u8 {
+    pub fn hint(_: std.meta.FieldEnum(Note), _: Language) []const u8 {
         return "A title";
     }
 };
@@ -15,6 +17,7 @@ const Note = struct {
 const machine: uim.Machine = .{
     .start = .to(.Home),
     .state = struct {},
+    .languages = Language,
     .forms = &.{.{ .name = .Note, .type = Note }},
     .views = &.{.{ .name = .Home, .kind = .main, .form = .Note }},
 };

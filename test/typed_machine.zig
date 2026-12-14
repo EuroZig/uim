@@ -1,11 +1,12 @@
 //! A machine whose types cross the C ABI, for typed_test.zig: every kind of
 //! field, ints of several widths, a list of structs, types that hold
 //! themselves, an enum with a text, a tagged union as a field, as the items of
-//! a list and as a whole value, the machine's texts, a form with a label per
-//! field and a secret field, progress as a struct that two effects report and as an enum, a
-//! view model type that three views have and one that a fourth has, two
-//! sources of the shell's, one that posts and one that starts a task, and two
-//! conditions that name their reasons, whose ids follow one another.
+//! a list and as a whole value, the machine's texts and every word in two
+//! languages, a form with a label per field and a secret field, progress as a
+//! struct that two effects report and as an enum, a view model type that three
+//! views have and one that a fourth has, two sources of the shell's, one that
+//! posts and one that starts a task, and two conditions that name their
+//! reasons, whose ids follow one another.
 
 const std = @import("std");
 const uim = @import("uim");
@@ -71,28 +72,50 @@ pub const Shape = union(enum) {
     inverse: *const Shape,
     group: Group,
 
-    pub fn text(tag: std.meta.Tag(Shape)) []const u8 {
-        return switch (tag) {
-            .none => "Nothing",
-            .label => "A label",
-            .count => "A number",
-            .speed => "A speed",
-            .at => "A place",
-            .inverse => "The inverse",
-            .group => "A group",
+    pub fn text(tag: std.meta.Tag(Shape), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (tag) {
+                .none => "Nothing",
+                .label => "A label",
+                .count => "A number",
+                .speed => "A speed",
+                .at => "A place",
+                .inverse => "The inverse",
+                .group => "A group",
+            },
+            .german => switch (tag) {
+                .none => "Nichts",
+                .label => "Eine Beschriftung",
+                .count => "Eine Zahl",
+                .speed => "Ein Tempo",
+                .at => "Ein Ort",
+                .inverse => "Das Gegenteil",
+                .group => "Eine Gruppe",
+            },
         };
     }
 
     /// A second word of each case, which takes the tag as `text` does.
-    pub fn plural(tag: std.meta.Tag(Shape)) []const u8 {
-        return switch (tag) {
-            .none => "Nothings",
-            .label => "Labels",
-            .count => "Numbers",
-            .speed => "Speeds",
-            .at => "Places",
-            .inverse => "Inverses",
-            .group => "Groups",
+    pub fn plural(tag: std.meta.Tag(Shape), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (tag) {
+                .none => "Nothings",
+                .label => "Labels",
+                .count => "Numbers",
+                .speed => "Speeds",
+                .at => "Places",
+                .inverse => "Inverses",
+                .group => "Groups",
+            },
+            .german => switch (tag) {
+                .none => "Nichtse",
+                .label => "Beschriftungen",
+                .count => "Zahlen",
+                .speed => "Tempi",
+                .at => "Orte",
+                .inverse => "Gegenteile",
+                .group => "Gruppen",
+            },
         };
     }
 };
@@ -107,20 +130,34 @@ pub const Speed = enum {
     slow,
     very_slow,
 
-    pub fn text(value: Speed) []const u8 {
-        return switch (value) {
-            .fast => "Fast",
-            .slow => "Slow",
-            .very_slow => "Very slow\u{2026}",
+    pub fn text(value: Speed, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (value) {
+                .fast => "Fast",
+                .slow => "Slow",
+                .very_slow => "Very slow\u{2026}",
+            },
+            .german => switch (value) {
+                .fast => "Schnell",
+                .slow => "Langsam",
+                .very_slow => "Sehr langsam\u{2026}",
+            },
         };
     }
 
     /// A second word of each case: the header has `t_Speed_help` beside `t_Speed_text`.
-    pub fn help(value: Speed) []const u8 {
-        return switch (value) {
-            .fast => "Goes fast",
-            .slow => "Goes slow",
-            .very_slow => "Hardly goes",
+    pub fn help(value: Speed, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (value) {
+                .fast => "Goes fast",
+                .slow => "Goes slow",
+                .very_slow => "Hardly goes",
+            },
+            .german => switch (value) {
+                .fast => "Geht schnell",
+                .slow => "Geht langsam",
+                .very_slow => "Geht kaum",
+            },
         };
     }
 
@@ -186,20 +223,34 @@ pub const RenameFields = struct {
     /// A secret field: the header has it as the library's `t_Secret`.
     password: ?uim.Secret = null,
 
-    pub fn label(field: std.meta.FieldEnum(RenameFields)) []const u8 {
-        return switch (field) {
-            .name => "New name",
-            .keep => "Keep the old one \u{2026}",
-            .password => "Password",
+    pub fn label(field: std.meta.FieldEnum(RenameFields), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (field) {
+                .name => "New name",
+                .keep => "Keep the old one \u{2026}",
+                .password => "Password",
+            },
+            .german => switch (field) {
+                .name => "Neuer Name",
+                .keep => "Den alten behalten \u{2026}",
+                .password => "Passwort",
+            },
         };
     }
 
     /// A second word of each field, which the header has as `t_Rename_placeholder`.
-    pub fn placeholder(field: std.meta.FieldEnum(RenameFields)) []const u8 {
-        return switch (field) {
-            .name => "A name of letters",
-            .keep => "",
-            .password => "At least 8 characters",
+    pub fn placeholder(field: std.meta.FieldEnum(RenameFields), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (field) {
+                .name => "A name of letters",
+                .keep => "",
+                .password => "At least 8 characters",
+            },
+            .german => switch (field) {
+                .name => "Ein Name aus Buchstaben",
+                .keep => "",
+                .password => "Mindestens 8 Zeichen",
+            },
         };
     }
 
@@ -234,18 +285,30 @@ pub const Gauge = struct {
 /// A label: a key and its value.
 pub const Label = struct { key: []const u8, value: []const u8 };
 
-/// What the app says, on every platform.
-pub const texts = struct {
-    pub const pick = "Pick";
+/// The languages the app speaks, which no value that crosses holds.
+pub const Language = enum { english, german };
+
+/// What the app says, on every platform, in each language.
+pub const Texts = struct {
+    /// What picks: a text's doc comment, which the header writes above its id.
+    pick: []const u8,
     /// Every byte C escapes: a quote, a backslash, a question mark (which
     /// could begin a trigraph), a newline, a tab and UTF-8.
-    pub const tricky = "\"Say \\what\"??=\n\tnext \u{2026} \u{1F600}";
-    pub const empty: []const u8 = "";
+    tricky: []const u8,
+    empty: []const u8,
+
+    pub fn of(language: Language) Texts {
+        return switch (language) {
+            .english => .{ .pick = "Pick", .tricky = "\"Say \\what\"??=\n\tnext \u{2026} \u{1F600}", .empty = "" },
+            .german => .{ .pick = "W\u{e4}hlen", .tricky = "\u{201E}Sag \\was\u{201C}??=", .empty = "" },
+        };
+    }
 };
 
 pub const machine: uim.Machine = .{
     .start = .to(.Home),
-    .texts = texts,
+    .languages = Language,
+    .texts = Texts,
     .state = State,
     .conditions = &.{
         .{ .name = .canCount, .reads = &.{.state(.lock)}, .why = CountWithheld },

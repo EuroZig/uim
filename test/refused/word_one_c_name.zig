@@ -4,11 +4,13 @@
 const std = @import("std");
 const uim = @import("uim");
 
+const Language = enum { english };
+
 const Shape = union(enum) {
     none,
     label: []const u8,
 
-    pub fn tag(case: std.meta.Tag(Shape)) []const u8 {
+    pub fn tag(case: std.meta.Tag(Shape), _: Language) []const u8 {
         return @tagName(case);
     }
 };
@@ -16,6 +18,7 @@ const Shape = union(enum) {
 const machine: uim.Machine = .{
     .start = .to(.Home),
     .state = struct {},
+    .languages = Language,
     .views = &.{.{
         .name = .Home,
         .kind = .main,

@@ -50,7 +50,8 @@ pub const machine: uim.Machine = .{
     .error_data = &.{ … }, // the type of the data of each error name
     .notifications = &.{ … }, // the type of the data of each kind of notify
     .forms = &.{ … }, // the type of the fields of each form
-    .texts = texts, // the namespace of the app's constant words
+    .languages = Language, // the languages the app speaks, an enum
+    .texts = Texts, // the app's constant words, with their table in each language
     .windows = &.{ … }, // the kinds of windows, each with its params, its state and its start
     .max_depth = 4, // the most views the stack of one window holds
     .app = &.{ … }, // actions of the app, offered whatever window is in front and with none
@@ -135,7 +136,10 @@ pub const M = uim.Compiled(machine);
   ABI hands them to the project; the runtime never reads them. The first line of a log holds
   them as JSON, beside the machine's digest and the build the project names, and a replay makes
   its core from them (architecture.md, section 5.2)
-- `texts` (optional): The namespace of the app's words that never change (section 1.3)
+- `languages` (optional): The languages the app speaks, an enum, which a machine with texts or
+  words names (section 1.3)
+- `texts` (optional): The type of the app's words that never change, a field each, with their
+  table in each language (section 1.3)
 - `sometimes` (optional): What the app core's code states is sometimes so, each by its name,
   which the simulation counts as a point some session or journey must reach (section 7.4)
 
@@ -228,48 +232,77 @@ pub const Preview = union(enum) {
 
 ### 1.3 Texts
 
-What an app says to its user is the same on every platform, so it is written in the core:
+What an app says to its user is the same on every platform, so it is written in the core, in
+each language the app speaks:
 
 ```zig
-pub const texts = struct {
-    pub const trash = "Trash";
-    pub const empty_trash = "Empty Trash";
+pub const Language = enum { english, german };
+
+pub const Texts = struct {
+    trash: []const u8,
+    empty_trash: []const u8,
+
+    pub fn of(language: Language) Texts {
+        return switch (language) {
+            .english => .{ .trash = "Trash", .empty_trash = "Empty Trash" },
+            .german => .{ .trash = "Papierkorb", .empty_trash = "Papierkorb leeren" },
+        };
+    }
 };
 
 pub const SortOrder = enum {
     newest,
     oldest,
 
-    pub fn text(order: SortOrder) []const u8 {
-        return switch (order) {
-            .newest => "Newest first",
-            .oldest => "Oldest first",
+    pub fn text(order: SortOrder, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (order) {
+                .newest => "Newest first",
+                .oldest => "Oldest first",
+            },
+            .german => switch (order) {
+                .newest => "Neueste zuerst",
+                .oldest => "Älteste zuerst",
+            },
         };
     }
 };
 ```
 
-- **A text that never changes** is a public constant of the namespace `texts`: a `[]const u8`
-  or a string literal of UTF-8 without a zero byte. `M.texts` is the namespace, for a view
-  model, a test and the app core, and the header has a string constant `<P>_TEXT_<name>` for
-  each.
+- **The languages** are an enum, `languages`, a case each. A machine with texts or words names
+  one at least, and a machine of one language names an enum of one case; one with neither
+  needs none. `M.Language` is the enum, and the header has it as `<p>_<Language>`, named as
+  its type, whether or not a value of it crosses. A shell passes a case to every word it reads.
+- **A text that never changes** is a field of `texts`, a `[]const u8`: the struct is the type
+  of one language's table, and its `pub fn of(language: Language) @This()` gives the table of
+  each language, every text of it UTF-8 without a zero byte. A language that lacks a text is a
+  table that lacks a field, which doesn't compile. `M.texts.of(language)` is a table, for a
+  view model, a test and the app core. The header has an id `<P>_TEXT_<name>` for each text, of
+  the enum `<p>_text_id`, and `<p>_text(language, id)`, which returns the text in the language
+  and `NULL` for a value that is no text or no language, so a shell reads a text before the
+  first event and with no core.
 - **A case of an enum has a text** if an enum among the types that cross declares
-  `pub fn text(value: @This()) []const u8`. The header has `<p>_<Enum>_text(value)`, which
-  returns the text of the case and `NULL` for a value that is no case, so a shell switches over
-  no case to show it.
+  `pub fn text(value: @This(), language: Language) []const u8`. The header has
+  `<p>_<Enum>_text(language, value)`, which returns the text of the case in the language and
+  `NULL` for a value that is no case or no language, so a shell switches over no case to show
+  it.
 - **A case of a tagged union has a text** if the union declares
-  `pub fn text(tag: std.meta.Tag(@This())) []const u8`: the text of a case doesn't depend on
-  its value. The header has `<p>_<Union>_text(tag)`, which takes the tag.
+  `pub fn text(tag: std.meta.Tag(@This()), language: Language) []const u8`: the text of a case
+  doesn't depend on its value. The header has `<p>_<Union>_text(language, tag)`, which takes
+  the tag.
 - **A case has other words beside its text,** one per public function of its enum that takes
-  the case alone and returns a `[]const u8`, such as `pub fn help(value: @This()) []const u8`
-  for the help of a control, and of its union that takes the tag so. The header has
-  `<p>_<Enum>_<word>(value)` for each, as it has `<p>_<Enum>_text`: a shell picks no constant
-  text by the case. A function that takes more than the case, or returns something else, is no
-  word, and the core keeps a string of a case that is no word of the app, such as an argument
-  of a command line, off the types that cross.
+  the case and the language and returns a `[]const u8`, such as
+  `pub fn help(value: @This(), language: Language) []const u8` for the help of a control, and
+  of its union that takes the tag so. The header has `<p>_<Enum>_<word>(language, value)` for
+  each, as it has `<p>_<Enum>_text`: a shell picks no constant text by the case. A function
+  that takes the case alone and returns a `[]const u8` is a word without its language, which
+  doesn't compile; one that takes something else beside the case, or returns something else,
+  is no word, and the core keeps a string of a case that is no word of the app, such as an
+  argument of a command line, off the types that cross.
 - **A field of a form has a label** if the form's fields type declares
-  `pub fn label(field: std.meta.FieldEnum(@This())) []const u8`, the same idiom over the
-  fields of the form, and other words by the same rule, such as a `placeholder` (section 8).
+  `pub fn label(field: std.meta.FieldEnum(@This()), language: Language) []const u8`, the same
+  idiom over the fields of the form, and other words by the same rule, such as a `placeholder`
+  (section 8).
 - **A text with values in it** is a function of the app core, and a view model carries its
   result: the header has no template, and a shell substitutes nothing.
 - **What a call in flight is doing** is the `doing` of its entry in the event's `running`,
@@ -2009,32 +2042,40 @@ const NoteFields = struct {
     title: ?[]const u8 = null,
     pinned: ?bool = null,
 
-    pub fn label(field: std.meta.FieldEnum(NoteFields)) []const u8 {
-        return switch (field) {
-            .title => "Title",
-            .pinned => "Pin to the top",
+    pub fn label(field: std.meta.FieldEnum(NoteFields), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (field) {
+                .title => "Title",
+                .pinned => "Pin to the top",
+            },
+            .german => switch (field) {
+                .title => "Titel",
+                .pinned => "Oben anheften",
+            },
         };
     }
 };
 ```
 
-- **Every field or none.** A type that declares `label` labels every field, each with a text
-  that is not empty; one that declares none has no labels. A form whose type has a field
-  without a label doesn't compile (section 9).
+- **Every field or none.** A type that declares `label` labels every field in every language,
+  each with a text that is not empty; one that declares none has no labels. A form whose type
+  has a field without a label doesn't compile (section 9).
 - **Reading.** `M.FieldOf(form)` is the enum of the fields of a form, in their order, and
-  `M.labelOf(form, field)` the label of a field, null for a form without labels, for an app
-  core, a test and the simulator. The header has `<p>_<Form>_label(field)`, which takes the
-  `<p>_<Form>_field` that `_error` and `_hint` take and returns the label, `NULL` for a value
-  that is no field. A label never changes, so no event carries it.
+  `M.labelOf(form, field, language)` the label of a field, null for a form without labels, for
+  an app core, a test and the simulator. The header has `<p>_<Form>_label(language, field)`,
+  which takes the `<p>_<Form>_field` that `_error` and `_hint` take and returns the label,
+  `NULL` for a value that is no field or no language. A label never changes, so no event
+  carries it.
 - **Forms of one fields type** have the same labels, as they start alike.
 - **A field has other words beside its label,** one per public function of the fields type that
-  takes the field alone and returns a `[]const u8`, such as
-  `pub fn placeholder(field: std.meta.FieldEnum(@This())) []const u8` for what an empty field
-  shows. The header has `<p>_<Form>_<word>(field)` for each, as it has `<p>_<Form>_label`, and a
-  word that no field needs is the empty text. A function that takes more than the field, or
-  returns something else, is no word, and a word whose C name the header has already, such as
-  `hint`, doesn't compile.
-  `uim.check.fieldWordsOf(F)` lists them, in the order the type declares them.
+  takes the field and the language and returns a `[]const u8`, such as
+  `pub fn placeholder(field: std.meta.FieldEnum(@This()), language: Language) []const u8` for
+  what an empty field shows. The header has `<p>_<Form>_<word>(language, field)` for each, as it
+  has `<p>_<Form>_label`, and a word that no field needs is the empty text. A function that
+  takes the field alone and returns a `[]const u8` is a word without its language, which
+  doesn't compile; one that takes something else beside the field, or returns something else,
+  is no word, and a word whose C name the header has already, such as `hint`, doesn't compile.
+  `uim.check.fieldWordsOf(F, Language)` lists them, in the order the type declares them.
 - A word of a field never changes: a text that depends on the model, such as a suggested name,
   is a field of a view model.
 
@@ -2283,15 +2324,20 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   required params of its kind the same way; a param an `.openAs` takes from another field is
   supplied where that field is. `start`, a task of the app and a `requires` supply none but the
   window's.
-- `texts` is not a struct, has a field, or declares something that is not a constant text; a
-  text is not UTF-8 or holds a zero byte. The `text` of an enum among the types that cross is
-  not `fn (E) []const u8`, the `text` of a union is not `fn (std.meta.Tag(U)) []const u8`, or
-  a case's text, or another word of it, is not UTF-8 or holds a zero byte (section 1.3), such
-  as `Area.help: of trash: the text holds a zero byte, which ends a C string`.
-- The `label` of a form's fields type is not `fn (std.meta.FieldEnum(F)) []const u8`, or the
-  label of a field is empty, is not UTF-8 or holds a zero byte, or another word of a field is
-  not UTF-8 or holds a zero byte (section 8), such as `forms.Note.label: of body: the label is
-  empty; a form that declares labels labels every field`.
+- `languages` is not an exhaustive enum, or has no case in a machine with texts or words.
+  `texts` is not a struct, has a field that is not a `[]const u8`, declares a text, or has
+  fields and no `of` that is `fn (Language) @This()`; a text is not UTF-8 or holds a zero byte
+  in a language. The `text` of an enum among the types that cross is not
+  `fn (E, Language) []const u8`, the `text` of a union is not
+  `fn (std.meta.Tag(U), Language) []const u8`, a function of the case alone returns a
+  `[]const u8`, or a case's text, or another word of it, is not UTF-8 or holds a zero byte in
+  a language (section 1.3), such as `Area.help: of trash in german: the text holds a zero
+  byte, which ends a C string`.
+- The `label` of a form's fields type is not `fn (std.meta.FieldEnum(F), Language) []const u8`,
+  a function of the field alone returns a `[]const u8`, or the label of a field is empty, is
+  not UTF-8 or holds a zero byte in a language, or another word of a field is not UTF-8 or
+  holds a zero byte in a language (section 8), such as `forms.Note.label: of body in german:
+  the label is empty; a form that declares labels labels every field`.
 - A type of the machine named `Secret`, among the types that cross and the types they hold, is
   not `uim.Secret`, whose C name `<prefix>_Secret` tells a shell that a field is secret
   (section 8), such as `forms.Login: the type app.Secret is named as uim.Secret, whose C name

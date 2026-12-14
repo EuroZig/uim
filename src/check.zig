@@ -74,14 +74,17 @@
 //!    by the sender, by what the action is given, by a `?T` that its `when`
 //!    proves there (`conditions.proven`), or by a constant of a case or the
 //!    `otherwise` of a route on the way.
-//! 5. The texts are text (`texts`): each declaration of the machine's `texts`
-//!    is a constant `[]const u8` or string literal, and the `text` of an enum
-//!    among the types that cross is `fn (E) []const u8`; every text is UTF-8
-//!    without a zero byte.
-//! 6. The words of a form's fields are text (`fieldWords`): the `label` a
-//!    fields type declares is `fn (std.meta.FieldEnum(F)) []const u8`, and
-//!    it labels every field with a text that is not empty; every other word
-//!    (`fieldWordsOf`) is a text for every field.
+//! 5. The texts are text (`texts`): the machine's `languages` are an enum,
+//!    with a case where it has texts or words; each field of its `texts` is
+//!    a `[]const u8`, which its `of` gives in each language; a word of an enum
+//!    among the types that cross takes the case and the language,
+//!    `fn (E, Language) []const u8`; every text is UTF-8 without a zero byte
+//!    in every language.
+//! 6. The words of a form's fields are text (`fieldWords`): a word takes the
+//!    field and the language, the `label` a fields type declares is
+//!    `fn (std.meta.FieldEnum(F), Language) []const u8`, and it labels every
+//!    field with a text that is not empty in every language; every other word
+//!    (`fieldWordsOf`) is a text for every field in every language.
 //!
 //! `reaching` finds, by following targets the same way, which actions can
 //! lead to each operation, and `errorsInto` which operations' error routes open
@@ -2251,117 +2254,197 @@ fn Checker(comptime compiled: Types) type {
     };
 }
 
-/// The first problem of the texts of `d` and of the words of each enum and
-/// union among `types` and the types they hold (`wordsOf`), or null.
+/// The first problem of the languages and the texts of `d` and of the words
+/// of each enum and union among `types`, the languages and the types they
+/// hold (`wordsOf`), or null. Each text and each word is checked in every
+/// language.
 pub fn texts(comptime d: def.Machine, comptime types: []const type) ?[]const u8 {
+    const L = d.languages;
+    const languages = switch (@typeInfo(L)) {
+        .@"enum" => |info| if (info.mode == .exhaustive)
+            info.field_names
+        else
+            return say("languages", "the languages are an exhaustive enum, not a non-exhaustive one", .{}),
+        else => return say("languages", "the languages are an enum, a case each, not a {s}", .{@typeName(L)}),
+    };
     const T = d.texts;
     const info = switch (@typeInfo(T)) {
         .@"struct" => |info| info,
-        else => return say("texts", "the texts are a namespace: a struct of constants", .{}),
+        else => return say("texts", "the texts are a struct of a field per text, not a {s}", .{@typeName(T)}),
     };
-    if (info.field_names.len != 0)
-        return say("texts." ++ info.field_names[0], "a text is a pub const, not a field", .{});
-    for (info.decl_names) |name| {
-        const at = "texts." ++ name;
-        const V = @TypeOf(@field(T, name));
-        if (!isText(V)) return say(at, "a text is a []const u8 or a string literal, not a {s}", .{@typeName(V)});
-        if (!@typeInfo(@TypeOf(&@field(T, name))).pointer.attrs.@"const")
-            return say(at, "a text is a pub const, not a var", .{});
-        if (textProblem(@field(T, name))) |p| return say(at, "{s}", .{p});
-    }
+    for (info.decl_names) |name| if (isText(@TypeOf(@field(T, name)))) return say(
+        "texts." ++ name,
+        "a text is a field of the texts, which `of` gives in each language, not a declaration",
+        .{},
+    );
+    for (info.field_names, info.field_types) |name, V| if (V != []const u8)
+        return say("texts." ++ name, "a text is a []const u8, not a {s}", .{@typeName(V)});
+    var worded = info.field_names.len != 0;
     var seen: []const type = &.{};
-    for (types) |E| for (enumsIn(E, &seen)) |Enum| {
-        if (wordProblem(Enum)) |p| return p;
+    const enums = enums: {
+        var out: []const type = &.{};
+        for (types ++ .{L}) |E| out = out ++ enumsIn(E, &seen);
+        break :enums out;
     };
+    for (enums) |Enum| if (speaks(Enum, if (@typeInfo(Enum) == .@"union") std.meta.Tag(Enum) else Enum)) {
+        worded = true;
+    };
+    for (d.forms) |f| if (@typeInfo(f.type) == .@"struct" and speaks(f.type, std.meta.FieldEnum(f.type))) {
+        worded = true;
+    };
+    if (worded and languages.len == 0) return say(
+        "languages",
+        "a machine with texts or words names its languages, an enum of one case at least",
+        .{},
+    );
+    for (enums) |Enum| if (wordProblem(Enum, L)) |p| return p;
+    if (info.field_names.len == 0) return null;
+    if (!@hasDecl(T, "of")) return say(
+        "texts",
+        "the texts declare `pub fn of(language: {s}) @This()`, their table in each language",
+        .{@typeName(L)},
+    );
+    if (@TypeOf(T.of) != fn (L) T) return say(
+        "texts.of",
+        "the texts of a language are `pub fn of(language: {s}) @This()`, not a {s}",
+        .{ @typeName(L), @typeName(@TypeOf(T.of)) },
+    );
+    for (languages) |language| {
+        const table = T.of(@field(L, language));
+        for (info.field_names) |name| if (textProblem(@field(table, name))) |p|
+            return say("texts." ++ name, "in {s}: {s}", .{ language, p });
+    }
     return null;
 }
 
-/// The words of the enum or the tagged union `E`, by name: each public
-/// function of `E` that takes a case alone and returns a `[]const u8`,
-/// `fn (E) []const u8`, and for a union, whose words are those of its case,
-/// `fn (std.meta.Tag(E)) []const u8`. `text` is one where it is declared.
-pub fn wordsOf(comptime E: type) []const []const u8 {
+/// Does `T` declare a word, in a language or not: a function that returns a
+/// `[]const u8` and takes a `Of`, a case or a field, alone or with an enum?
+fn speaks(comptime T: type, comptime Of: type) bool {
+    const decls = switch (@typeInfo(T)) {
+        inline .@"enum", .@"union", .@"struct" => |info| info.decl_names,
+        else => return false,
+    };
+    for (decls) |name| {
+        const f = switch (@typeInfo(@TypeOf(@field(T, name)))) {
+            .@"fn" => |f| f,
+            else => continue,
+        };
+        if (f.return_type != []const u8 or f.param_types.len == 0 or f.param_types.len > 2) continue;
+        if (f.param_types[0] != Of) continue;
+        if (f.param_types.len == 1) return true;
+        const Second = f.param_types[1] orelse continue;
+        if (@typeInfo(Second) == .@"enum") return true;
+    }
+    return false;
+}
+
+/// The languages `L` as a problem names them: their type, or `Language`
+/// where the machine names none yet.
+fn languageName(comptime L: type) []const u8 {
+    return if (@typeInfo(L).@"enum".field_names.len == 0) "Language" else @typeName(L);
+}
+
+/// The words of the enum or the tagged union `E` in the languages `L`, by
+/// name: each public function of `E` that takes a case and a language and
+/// returns a `[]const u8`, `fn (E, L) []const u8`, and for a union, whose
+/// words are those of its case, `fn (std.meta.Tag(E), L) []const u8`. `text`
+/// is one where it is declared.
+pub fn wordsOf(comptime E: type, comptime L: type) []const []const u8 {
     const Tag, const decls = switch (@typeInfo(E)) {
         .@"enum" => |info| .{ E, info.decl_names },
         .@"union" => |info| if (info.tag_type) |Tag| .{ Tag, info.decl_names } else return &.{},
         else => return &.{},
     };
     var out: []const []const u8 = &.{};
-    for (decls) |name| if (@TypeOf(@field(E, name)) == fn (Tag) []const u8) {
+    for (decls) |name| if (@TypeOf(@field(E, name)) == fn (Tag, L) []const u8) {
         out = out ++ .{name};
     };
     return out;
 }
 
-/// The first problem of the words of `Enum`, or null: its `text` is a
-/// word, and every word is a text for every case.
-fn wordProblem(comptime Enum: type) ?[]const u8 {
-    if (@hasDecl(Enum, "text")) {
-        const at = @typeName(Enum) ++ ".text";
-        // A union's text is the text of its case, so it takes the tag, as the header's does.
-        const union_ = @typeInfo(Enum) == .@"union";
-        const Tag = if (union_) std.meta.Tag(Enum) else Enum;
-        const Want = fn (Tag) []const u8;
-        if (@TypeOf(Enum.text) != Want) return say(
-            at,
-            if (union_)
-                "the text of a union is `pub fn text(tag: std.meta.Tag(@This())) []const u8`, not a {s}"
-            else
-                "the text of an enum is `pub fn text(value: @This()) []const u8`, not a {s}",
-            .{@typeName(@TypeOf(Enum.text))},
-        );
-    }
-    const Tag = if (@typeInfo(Enum) == .@"union") std.meta.Tag(Enum) else Enum;
-    for (wordsOf(Enum)) |word| for (@typeInfo(Tag).@"enum".field_names) |case| {
-        if (textProblem(@field(Enum, word)(@field(Tag, case)))) |p|
-            return say(@typeName(Enum) ++ "." ++ word, "of {s}: {s}", .{ case, p });
+/// The first problem of the words of `Enum` in the languages `L`, or null:
+/// its `text` is a word, a function of the case alone is none, as a word
+/// takes the language, and every word is a text for every case in every
+/// language.
+fn wordProblem(comptime Enum: type, comptime L: type) ?[]const u8 {
+    // A union's words are those of its case, so they take the tag, as the header's do.
+    const union_ = @typeInfo(Enum) == .@"union";
+    const Tag = if (union_) std.meta.Tag(Enum) else Enum;
+    const case = if (union_) "tag: std.meta.Tag(@This())" else "value: @This()";
+    const decls = if (union_) @typeInfo(Enum).@"union".decl_names else @typeInfo(Enum).@"enum".decl_names;
+    for (decls) |name| if (@TypeOf(@field(Enum, name)) == fn (Tag) []const u8) return say(
+        @typeName(Enum) ++ "." ++ name,
+        "a word takes the language: `pub fn {s}({s}, language: {s}) []const u8`",
+        .{ name, case, languageName(L) },
+    );
+    if (@hasDecl(Enum, "text") and @TypeOf(Enum.text) != fn (Tag, L) []const u8) return say(
+        @typeName(Enum) ++ ".text",
+        "the text of {s} is `pub fn text({s}, language: {s}) []const u8`, not a {s}",
+        .{ if (union_) "a union" else "an enum", case, languageName(L), @typeName(@TypeOf(Enum.text)) },
+    );
+    for (wordsOf(Enum, L)) |word| for (@typeInfo(Tag).@"enum".field_names) |value| {
+        for (@typeInfo(L).@"enum".field_names) |language| {
+            if (textProblem(@field(Enum, word)(@field(Tag, value), @field(L, language)))) |p|
+                return say(@typeName(Enum) ++ "." ++ word, "of {s} in {s}: {s}", .{ value, language, p });
+        }
     };
     return null;
 }
 
-/// The words of a field of the form whose fields type is `F`, by name: each
-/// public function of `F` that takes a field alone and returns a
-/// `[]const u8`, `fn (std.meta.FieldEnum(F)) []const u8`, in the order `F`
-/// declares them. `label` is one where it is declared.
-pub fn fieldWordsOf(comptime F: type) []const []const u8 {
+/// The words of a field of the form whose fields type is `F` in the
+/// languages `L`, by name: each public function of `F` that takes a field
+/// and a language and returns a `[]const u8`,
+/// `fn (std.meta.FieldEnum(F), L) []const u8`, in the order `F` declares
+/// them. `label` is one where it is declared.
+pub fn fieldWordsOf(comptime F: type, comptime L: type) []const []const u8 {
     const info = switch (@typeInfo(F)) {
         .@"struct" => |info| info,
         else => return &.{},
     };
     const Field = std.meta.FieldEnum(F);
     var out: []const []const u8 = &.{};
-    for (info.decl_names) |name| if (@TypeOf(@field(F, name)) == fn (Field) []const u8) {
+    for (info.decl_names) |name| if (@TypeOf(@field(F, name)) == fn (Field, L) []const u8) {
         out = out ++ .{name};
     };
     return out;
 }
 
 /// The first problem of the words of the fields of the forms of `d`
-/// (`fieldWordsOf`), or null. A form whose fields type declares `label`
-/// labels every field: each label is a text that is not empty, and a form
-/// whose type declares none has no labels. Every other word is a text for
-/// every field, which may be empty.
+/// (`fieldWordsOf`), or null. A word takes the language. A form whose fields
+/// type declares `label` labels every field in every language: each label
+/// is a text that is not empty, and a form whose type declares none has no
+/// labels. Every other word is a text for every field in every language,
+/// which may be empty.
 pub fn fieldWords(comptime d: def.Machine) ?[]const u8 {
+    const L = d.languages;
     for (d.forms) |f| {
         const F = f.type;
         if (@typeInfo(F) != .@"struct") continue;
         const Field = std.meta.FieldEnum(F);
-        if (@hasDecl(F, "label") and @TypeOf(F.label) != fn (Field) []const u8) return say(
+        for (@typeInfo(F).@"struct".decl_names) |name| if (@TypeOf(@field(F, name)) == fn (Field) []const u8)
+            return say(
+                "forms." ++ @tagName(f.name) ++ "." ++ name,
+                "a word takes the language: `pub fn {s}(field: std.meta.FieldEnum(@This()), language: {s}) " ++
+                    "[]const u8`",
+                .{ name, languageName(L) },
+            );
+        if (@hasDecl(F, "label") and @TypeOf(F.label) != fn (Field, L) []const u8) return say(
             "forms." ++ @tagName(f.name) ++ ".label",
-            "the label of a field is `pub fn label(field: std.meta.FieldEnum(@This())) []const u8`, not a {s}",
-            .{@typeName(@TypeOf(F.label))},
+            "the label of a field is `pub fn label(field: std.meta.FieldEnum(@This()), language: {s}) " ++
+                "[]const u8`, not a {s}",
+            .{ languageName(L), @typeName(@TypeOf(F.label)) },
         );
-        for (fieldWordsOf(F)) |word| {
+        for (fieldWordsOf(F, L)) |word| {
             const at = "forms." ++ @tagName(f.name) ++ "." ++ word;
-            for (@typeInfo(F).@"struct".field_names) |field| {
-                const text = @field(F, word)(@field(Field, field));
+            for (@typeInfo(F).@"struct".field_names) |field| for (@typeInfo(L).@"enum".field_names) |language| {
+                const text = @field(F, word)(@field(Field, field), @field(L, language));
                 if (std.mem.eql(u8, word, "label") and text.len == 0) return say(
                     at,
-                    "of {s}: the label is empty; a form that declares labels labels every field",
-                    .{field},
+                    "of {s} in {s}: the label is empty; a form that declares labels labels every field",
+                    .{ field, language },
                 );
-                if (textProblem(text)) |p| return say(at, "of {s}: {s}", .{ field, p });
-            }
+                if (textProblem(text)) |p| return say(at, "of {s} in {s}: {s}", .{ field, language, p });
+            };
         }
     }
     return null;

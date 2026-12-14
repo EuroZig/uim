@@ -7,5 +7,8 @@ const h = @import("options_h");
 const machine = @import("options_machine");
 
 test "the header of a machine that imports a module of options has the text the option words" {
-    try std.testing.expectEqualStrings(machine.texts.version, h.O_TEXT_version);
+    try std.testing.expectEqualStrings(
+        machine.Texts.of(.english).version,
+        std.mem.span(h.o_text(h.O_Language_english, h.O_TEXT_version)),
+    );
 }

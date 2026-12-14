@@ -109,7 +109,7 @@ const Screen = struct {
                 s.print("New book\n", .{});
                 inline for (comptime std.enums.values(M.FieldOf(.NewBook))) |field| {
                     const value = @field(checked.fields, @tagName(field)) orelse "";
-                    s.print("  {s}: \"{s}\"", .{ M.labelOf(.NewBook, field).?, value });
+                    s.print("  {s}: \"{s}\"", .{ M.labelOf(.NewBook, field, .english).?, value });
                     if (@field(checked.errors, @tagName(field))) |e| s.print(" ({s})", .{e});
                     s.print("\n", .{});
                 }

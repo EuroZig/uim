@@ -124,19 +124,25 @@ pub const Machine = struct {
     /// field is `?T`. An edit sends some of them; the app core holds them
     /// all. The library holds the rest of a form: whether it is valid, an
     /// error and a hint per field, and how many edits it has had. A fields
-    /// type may declare `pub fn label(field: std.meta.FieldEnum(@This()))
-    /// []const u8`, a label that is not empty for every field; the header
-    /// has `<prefix>_<Form>_label(field)` for it.
+    /// type may declare `pub fn label(field: std.meta.FieldEnum(@This()),
+    /// language: Language) []const u8`, a label that is not empty for every
+    /// field in every language; the header has
+    /// `<prefix>_<Form>_label(language, field)` for it.
     forms: []const Typed = &.{},
     /// The type of what a call acts on: one for the whole machine. An
     /// operation with `subject = true` names one with each call. The calls
     /// of one subject that write it run one at a time, so the runtime
     /// compares subjects: a subject is made of values that can be compared.
     subject: ?type = null,
+    /// The languages the app speaks: an enum, a case each. A machine with texts or words names
+    /// one at least; a machine of one language names an enum of one case. Every word of a case
+    /// and of a form's field takes the language, and `texts` gives a table per language.
+    languages: type = enum {},
     /// The app's text that never changes, the same on every platform: a
-    /// namespace whose public declarations are each a text, such as
-    /// `pub const save = "Save";`. The header has a string constant
-    /// `<P>_TEXT_<name>` for each.
+    /// struct whose every field is a text, `save: []const u8`, which
+    /// declares `pub fn of(language: Language) @This()`, the table of each
+    /// of `languages`. The header has an id `<P>_TEXT_<name>` for each and
+    /// `<p>_text(language, id)`.
     texts: type = struct {},
     /// The type of the settings a shell creates a core with, a struct. The
     /// C ABI hands them to the project's `create`; the runtime never reads them.

@@ -1152,56 +1152,125 @@ test "a reading hook takes a const app core or one by value, and a hook that cha
     }
 }
 
-test "a text is a constant of UTF-8, and the text of an enum is a function of its value" {
-    const fine = struct {
-        pub const save = "Save";
-        pub const ellipsis: []const u8 = "Working\u{2026}";
+/// The languages of a machine with words.
+pub const Language = enum { english, german };
+
+/// Texts of every language, whose German `cut` can't be a C string where `german_cut` is set.
+fn TextsOf(comptime german_cut: []const u8) type {
+    return struct {
+        save: []const u8,
+        cut: []const u8,
+
+        pub fn of(language: Language) @This() {
+            return switch (language) {
+                .english => .{ .save = "Save", .cut = "Working\u{2026}" },
+                .german => .{ .save = "Sichern", .cut = german_cut },
+            };
+        }
     };
+}
+
+test "a text is a field of the texts, which give it in each language as UTF-8" {
     comptime var machine = machineOf(&.{home(&.{})}, &.{});
-    machine.texts = fine;
+    machine.languages = Language;
+    machine.texts = TextsOf("Arbeite\u{2026}");
     try expectFine(machine);
 
+    // Each text is checked in every language.
+    machine.texts = TextsOf("\xff");
+    try expectProblem(machine, "texts.cut: in german: the text is not UTF-8");
+    machine.texts = TextsOf("a\x00b");
+    try expectProblem(machine, "texts.cut: in german: the text holds a zero byte, which ends a C string");
     machine.texts = struct {
-        pub const count = 3;
+        count: u8,
     };
-    try expectProblem(machine, "texts.count: a text is a []const u8 or a string literal, not a comptime_int");
+    try expectProblem(machine, "texts.count: a text is a []const u8, not a u8");
     machine.texts = struct {
-        pub var changing: []const u8 = "now";
+        pub const save = "Save";
     };
-    try expectProblem(machine, "texts.changing: a text is a pub const, not a var");
+    try expectProblem(
+        machine,
+        "texts.save: a text is a field of the texts, which `of` gives in each language, not a declaration",
+    );
     machine.texts = struct {
-        pub const broken = "\xff";
+        save: []const u8,
     };
-    try expectProblem(machine, "texts.broken: the text is not UTF-8");
+    try expectProblem(
+        machine,
+        "texts: the texts declare `pub fn of(language: " ++ @typeName(Language) ++ ") @This()`, " ++
+            "their table in each language",
+    );
     machine.texts = struct {
-        pub const cut = "a\x00b";
-    };
-    try expectProblem(machine, "texts.cut: the text holds a zero byte, which ends a C string");
-    machine.texts = struct {
-        x: u8,
-    };
-    try expectProblem(machine, "texts.x: a text is a pub const, not a field");
-    machine.texts = u8;
-    try expectProblem(machine, "texts: the texts are a namespace: a struct of constants");
+        save: []const u8,
 
+        pub fn of(_: Language) []const u8 {
+            return "Save";
+        }
+    };
+    try expectProblem(
+        machine,
+        "texts.of: the texts of a language are `pub fn of(language: " ++ @typeName(Language) ++ ") @This()`, " ++
+            "not a fn (" ++ @typeName(Language) ++ ") []const u8",
+    );
+    machine.texts = u8;
+    try expectProblem(machine, "texts: the texts are a struct of a field per text, not a u8");
+
+    // The languages are an exhaustive enum, and a machine with texts names one at least.
+    machine.texts = TextsOf("Arbeite\u{2026}");
+    machine.languages = u8;
+    try expectProblem(machine, "languages: the languages are an enum, a case each, not a u8");
+    machine.languages = enum(u8) { english, _ };
+    try expectProblem(machine, "languages: the languages are an exhaustive enum, not a non-exhaustive one");
+    machine.languages = enum {};
+    try expectProblem(
+        machine,
+        "languages: a machine with texts or words names its languages, an enum of one case at least",
+    );
+    // A machine of one language names an enum of one case.
+    const One = enum { english };
+    machine.languages = One;
+    machine.texts = struct {
+        save: []const u8,
+
+        pub fn of(_: One) @This() {
+            return .{ .save = "Save" };
+        }
+    };
+    try expectFine(machine);
+}
+
+test "a word of an enum's case is a function of the case and the language, checked in each language" {
     // The text of an enum among the types that cross.
     try expectFine(withEnum(Said));
     try expectProblem(
         withEnum(Wrong),
-        @typeName(Wrong) ++ ".text: the text of an enum is `pub fn text(value: @This()) []const u8`, not a " ++
-            @typeName(@TypeOf(Wrong.text)),
+        @typeName(Wrong) ++ ".text: the text of an enum is `pub fn text(value: @This(), language: " ++
+            @typeName(Language) ++ ") []const u8`, not a " ++ @typeName(@TypeOf(Wrong.text)),
     );
-    try expectProblem(withEnum(Bytes), @typeName(Bytes) ++ ".text: of yes: the text is not UTF-8");
+    try expectProblem(withEnum(Bytes), @typeName(Bytes) ++ ".text: of yes in german: the text is not UTF-8");
     // Every word of an enum is checked as its text is.
-    try expectProblem(withEnum(Helped), @typeName(Helped) ++ ".help: of no: the text holds a zero byte, " ++
-        "which ends a C string");
+    try expectProblem(withEnum(Helped), @typeName(Helped) ++ ".help: of no in english: the text holds a zero " ++
+        "byte, which ends a C string");
+    // A function of the case alone that gives a string is a word without its language.
+    try expectProblem(
+        withEnum(Unspoken),
+        @typeName(Unspoken) ++ ".help: a word takes the language: `pub fn help(value: @This(), language: " ++
+            @typeName(Language) ++ ") []const u8`",
+    );
+    // A machine with words names its languages.
+    comptime var silent = withEnum(Said);
+    silent.languages = enum {};
+    try expectProblem(
+        silent,
+        "languages: a machine with texts or words names its languages, an enum of one case at least",
+    );
 
     // The text of a tagged union is that of its case: it takes the tag.
     try expectFine(withEnum(Answer));
     try expectProblem(
         withEnum(ByValue),
-        @typeName(ByValue) ++ ".text: the text of a union is `pub fn text(tag: std.meta.Tag(@This())) " ++
-            "[]const u8`, not a " ++ @typeName(@TypeOf(ByValue.text)),
+        @typeName(ByValue) ++ ".text: the text of a union is `pub fn text(tag: std.meta.Tag(@This()), language: " ++
+            @typeName(Language) ++ ") []const u8`, not a " ++ @typeName(@TypeOf(ByValue.text)),
     );
 }
 
@@ -1210,45 +1279,53 @@ pub const Answer = union(enum) {
     yes,
     because: []const u8,
 
-    pub fn text(tag: std.meta.Tag(Answer)) []const u8 {
-        return if (tag == .yes) "Yes" else "Because";
+    pub fn text(tag: std.meta.Tag(Answer), language: Language) []const u8 {
+        return switch (language) {
+            .english => if (tag == .yes) "Yes" else "Because",
+            .german => if (tag == .yes) "Ja" else "Weil",
+        };
     }
 };
 pub const ByValue = union(enum) {
     yes,
 
-    pub fn text(_: ByValue) []const u8 {
+    pub fn text(_: ByValue, _: Language) []const u8 {
         return "Yes";
     }
 };
 
-/// A machine whose view model holds a list of `E`.
+/// A machine of two languages whose view model holds a list of `E`.
 fn withEnum(comptime E: type) Machine {
     const Model = struct { said: ?[]const E = null };
-    return machineOf(&.{.{ .name = .Home, .kind = .main, .view_model = Model }}, &.{});
+    comptime var machine = machineOf(&.{.{ .name = .Home, .kind = .main, .view_model = Model }}, &.{});
+    machine.languages = Language;
+    return machine;
 }
 
-/// Enums with a text, one right and two wrong.
+/// Enums with a text, one right and four wrong.
 pub const Said = enum {
     yes,
     no,
 
-    pub fn text(value: Said) []const u8 {
-        return if (value == .yes) "Yes" else "No";
+    pub fn text(value: Said, language: Language) []const u8 {
+        return switch (language) {
+            .english => if (value == .yes) "Yes" else "No",
+            .german => if (value == .yes) "Ja" else "Nein",
+        };
     }
 };
 pub const Wrong = enum {
     yes,
 
-    pub fn text(_: Wrong) ?[]const u8 {
+    pub fn text(_: Wrong, _: Language) ?[]const u8 {
         return null;
     }
 };
 pub const Bytes = enum {
     yes,
 
-    pub fn text(_: Bytes) []const u8 {
-        return "\xc3";
+    pub fn text(_: Bytes, language: Language) []const u8 {
+        return if (language == .english) "Yes" else "\xc3";
     }
 };
 /// A word beside its text, whose word of `no` can't be a C string.
@@ -1256,41 +1333,58 @@ pub const Helped = enum {
     yes,
     no,
 
-    pub fn text(value: Helped) []const u8 {
+    pub fn text(value: Helped, _: Language) []const u8 {
         return if (value == .yes) "Yes" else "No";
     }
 
-    pub fn help(value: Helped) []const u8 {
+    pub fn help(value: Helped, _: Language) []const u8 {
         return if (value == .yes) "Say yes" else "Say\x00no";
     }
 };
+/// A word that doesn't take the language.
+pub const Unspoken = enum {
+    yes,
 
-test "a form that declares labels labels every field, and one that declares none has none" {
+    pub fn help(_: Unspoken) []const u8 {
+        return "Say yes";
+    }
+};
+
+test "a form that declares labels labels every field in every language, and one that declares none has none" {
     try expectFine(withForm(Name)); // no labels
     try expectFine(withForm(Labelled));
     try expectProblem(
         withForm(Unlabelled),
-        "forms.Note.label: of body: the label is empty; a form that declares labels labels every field",
+        "forms.Note.label: of body in german: the label is empty; a form that declares labels labels every field",
     );
-    try expectProblem(withForm(Cut), "forms.Note.label: of title: the text holds a zero byte, which ends a C string");
+    try expectProblem(
+        withForm(Cut),
+        "forms.Note.label: of title in english: the text holds a zero byte, which ends a C string",
+    );
     try expectProblem(
         withForm(Optional),
-        "forms.Note.label: the label of a field is `pub fn label(field: std.meta.FieldEnum(@This())) []const u8`, " ++
-            "not a " ++ @typeName(@TypeOf(Optional.label)),
+        "forms.Note.label: the label of a field is `pub fn label(field: std.meta.FieldEnum(@This()), language: " ++
+            @typeName(Language) ++ ") []const u8`, not a " ++ @typeName(@TypeOf(Optional.label)),
     );
 }
 
-test "every word of a form's field is checked as a text, and one other than its label may be empty" {
+test "every word of a form's field takes the language and is a text, and one other than its label may be empty" {
     try expectFine(withForm(Prompted));
-    try expectProblem(withForm(Broken), "forms.Note.placeholder: of body: the text is not UTF-8");
-    const words = comptime uim.check.fieldWordsOf(Prompted);
+    try expectProblem(withForm(Broken), "forms.Note.placeholder: of body in german: the text is not UTF-8");
+    try expectProblem(
+        withForm(Unprompted),
+        "forms.Note.placeholder: a word takes the language: `pub fn placeholder(field: " ++
+            "std.meta.FieldEnum(@This()), language: " ++ @typeName(Language) ++ ") []const u8`",
+    );
+    const words = comptime uim.check.fieldWordsOf(Prompted, Language);
     try std.testing.expectEqual(2, words.len);
     try std.testing.expectEqualStrings("placeholder", words[1]);
 }
 
-/// A machine whose one view has the form `Note` of the fields type `F`.
+/// A machine of two languages whose one view has the form `Note` of the fields type `F`.
 fn withForm(comptime F: type) Machine {
     comptime var machine = machineOf(&.{.{ .name = .Home, .kind = .main, .form = .Note }}, &.{});
+    machine.languages = Language;
     machine.forms = &.{.{ .name = .Note, .type = F }};
     return machine;
 }
@@ -1300,10 +1394,10 @@ pub const Labelled = struct {
     title: ?[]const u8 = null,
     body: ?[]const u8 = null,
 
-    pub fn label(field: std.meta.FieldEnum(Labelled)) []const u8 {
-        return switch (field) {
-            .title => "Title",
-            .body => "Body",
+    pub fn label(field: std.meta.FieldEnum(Labelled), language: Language) []const u8 {
+        return switch (language) {
+            .english => if (field == .title) "Title" else "Body",
+            .german => if (field == .title) "Titel" else "Text",
         };
     }
 };
@@ -1311,38 +1405,39 @@ pub const Unlabelled = struct {
     title: ?[]const u8 = null,
     body: ?[]const u8 = null,
 
-    pub fn label(field: std.meta.FieldEnum(Unlabelled)) []const u8 {
-        return switch (field) {
-            .title => "Title",
-            else => "",
+    pub fn label(field: std.meta.FieldEnum(Unlabelled), language: Language) []const u8 {
+        return switch (language) {
+            .english => if (field == .title) "Title" else "Body",
+            .german => if (field == .title) "Titel" else "",
         };
     }
 };
 pub const Cut = struct {
     title: ?[]const u8 = null,
 
-    pub fn label(_: std.meta.FieldEnum(Cut)) []const u8 {
+    pub fn label(_: std.meta.FieldEnum(Cut), _: Language) []const u8 {
         return "a\x00b";
     }
 };
 pub const Optional = struct {
     title: ?[]const u8 = null,
 
-    pub fn label(_: std.meta.FieldEnum(Optional)) ?[]const u8 {
+    pub fn label(_: std.meta.FieldEnum(Optional), _: Language) ?[]const u8 {
         return null;
     }
 };
 
-/// Fields types with a word beside the label: an empty one, and one that is not UTF-8.
+/// Fields types with a word beside the label: an empty one, one that is not UTF-8, and one
+/// that doesn't take the language.
 pub const Prompted = struct {
     title: ?[]const u8 = null,
     body: ?[]const u8 = null,
 
-    pub fn label(field: std.meta.FieldEnum(Prompted)) []const u8 {
+    pub fn label(field: std.meta.FieldEnum(Prompted), _: Language) []const u8 {
         return @tagName(field);
     }
 
-    pub fn placeholder(field: std.meta.FieldEnum(Prompted)) []const u8 {
+    pub fn placeholder(field: std.meta.FieldEnum(Prompted), _: Language) []const u8 {
         return if (field == .title) "A title" else "";
     }
 };
@@ -1350,8 +1445,15 @@ pub const Broken = struct {
     title: ?[]const u8 = null,
     body: ?[]const u8 = null,
 
-    pub fn placeholder(field: std.meta.FieldEnum(Broken)) []const u8 {
-        return if (field == .title) "A title" else "\xc3";
+    pub fn placeholder(field: std.meta.FieldEnum(Broken), language: Language) []const u8 {
+        return if (field == .title or language == .english) "A title" else "\xc3";
+    }
+};
+pub const Unprompted = struct {
+    title: ?[]const u8 = null,
+
+    pub fn placeholder(_: std.meta.FieldEnum(Unprompted)) []const u8 {
+        return "A title";
     }
 };
 

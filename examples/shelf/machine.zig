@@ -37,13 +37,18 @@ pub const ShelfModel = struct {
     problem: ?[]const u8 = null,
 };
 
+/// The one language the shelf speaks.
+pub const Language = enum { english };
+
 /// The fields of the form of a new book.
 pub const BookFields = struct {
     title: ?[]const u8 = null,
 
-    pub fn label(field: std.meta.FieldEnum(BookFields)) []const u8 {
-        return switch (field) {
-            .title => "Title",
+    pub fn label(field: std.meta.FieldEnum(BookFields), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (field) {
+                .title => "Title",
+            },
         };
     }
 };
@@ -65,6 +70,7 @@ pub const machine: uim.Machine = .{
     .start = .to(.@"Op.Load"),
     .state = State,
     .settings = Settings,
+    .languages = Language,
     .conditions = &.{
         .{ .name = .unloaded, .reads = &.{.state(.loaded)} },
         .{ .name = .addable, .reads = &.{.state(.loaded)}, .why = NotAddable },

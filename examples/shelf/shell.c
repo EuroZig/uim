@@ -51,7 +51,7 @@ static void draw(screen *s, const shelf_event *event) {
     }
     if (fields) {
         const char *error = shelf_NewBook_error(top->form, SHELF_NewBook_title);
-        printf("New book\n  %s: \"%s\"", shelf_NewBook_label(SHELF_NewBook_title),
+        printf("New book\n  %s: \"%s\"", shelf_NewBook_label(SHELF_Language_english, SHELF_NewBook_title),
                fields->has_title ? fields->title : "");
         if (error) printf(" (%s)", error);
         printf("\n");

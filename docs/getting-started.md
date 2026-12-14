@@ -36,8 +36,9 @@ Zig value of the type `uim.Machine`, and the types of everything it describes ar
 types ([ui-machine-format.md](ui-machine-format.md) is the whole format).
 
 The types come first. `State` is what the conditions read, `ShelfModel` what a shell draws,
-`BookFields` the form of a new book, with a label for each field, and the two enums the reasons
-a condition gives when an action is withheld:
+`Language` the one language the shelf speaks, `BookFields` the form of a new book, with a label
+for each field in each language, and the two enums the reasons a condition gives when an action
+is withheld:
 
 <!-- shelf: machine.zig types -->
 ```zig
@@ -72,13 +73,18 @@ pub const ShelfModel = struct {
     problem: ?[]const u8 = null,
 };
 
+/// The one language the shelf speaks.
+pub const Language = enum { english };
+
 /// The fields of the form of a new book.
 pub const BookFields = struct {
     title: ?[]const u8 = null,
 
-    pub fn label(field: std.meta.FieldEnum(BookFields)) []const u8 {
-        return switch (field) {
-            .title => "Title",
+    pub fn label(field: std.meta.FieldEnum(BookFields), language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (field) {
+                .title => "Title",
+            },
         };
     }
 };
@@ -108,6 +114,7 @@ pub const machine: uim.Machine = .{
     .start = .to(.@"Op.Load"),
     .state = State,
     .settings = Settings,
+    .languages = Language,
     .conditions = &.{
         .{ .name = .unloaded, .reads = &.{.state(.loaded)} },
         .{ .name = .addable, .reads = &.{.state(.loaded)}, .why = NotAddable },
@@ -593,7 +600,7 @@ actions the window takes, and the calls in flight with what they are doing:
                 s.print("New book\n", .{});
                 inline for (comptime std.enums.values(M.FieldOf(.NewBook))) |field| {
                     const value = @field(checked.fields, @tagName(field)) orelse "";
-                    s.print("  {s}: \"{s}\"", .{ M.labelOf(.NewBook, field).?, value });
+                    s.print("  {s}: \"{s}\"", .{ M.labelOf(.NewBook, field, .english).?, value });
                     if (@field(checked.errors, @tagName(field))) |e| s.print(" ({s})", .{e});
                     s.print("\n", .{});
                 }
@@ -861,7 +868,7 @@ event that answers that number in `event->answers`, and for the calls in flight 
 there and releases it once it drew a newer one. Values are C structs, which the header's typed
 functions read by view, form and effect, `NULL` for another one: `shelf_shown_Shelf(window)` is
 the view model of `Shelf` wherever it is in the stack, `shelf_form_NewBook(window)` the fields of
-the form, `shelf_NewBook_label(field)` a label, `shelf_rejected_reason_name(reason)` the reason
+the form, `shelf_NewBook_label(language, field)` a label, `shelf_rejected_reason_name(reason)` the reason
 of a refusal. An optional is a `has_x` flag before its value, and
 a list a pointer and a count:
 
@@ -893,7 +900,7 @@ static void draw(screen *s, const shelf_event *event) {
     }
     if (fields) {
         const char *error = shelf_NewBook_error(top->form, SHELF_NewBook_title);
-        printf("New book\n  %s: \"%s\"", shelf_NewBook_label(SHELF_NewBook_title),
+        printf("New book\n  %s: \"%s\"", shelf_NewBook_label(SHELF_Language_english, SHELF_NewBook_title),
                fields->has_title ? fields->title : "");
         if (error) printf(" (%s)", error);
         printf("\n");

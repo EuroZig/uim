@@ -259,7 +259,7 @@ const Note = struct {
     title: ?[]const u8 = null,
     pinned: ?bool = null,
 
-    pub fn label(field: std.meta.FieldEnum(Note)) []const u8 {
+    pub fn label(field: std.meta.FieldEnum(Note), _: English) []const u8 {
         return switch (field) {
             .title => "Title",
             .pinned => "Pin to the top",
@@ -267,10 +267,14 @@ const Note = struct {
     }
 };
 
+/// The one language of a machine.
+const English = enum { english };
+
 test "a form's fields as an enum, and the label of each field of a form that declares labels" {
     const F = uim.Compiled(.{
         .start = .to(.Home),
         .state = struct {},
+        .languages = English,
         .forms = &.{
             .{ .name = .Note, .type = Note },
             .{ .name = .Plain, .type = struct { title: ?[]const u8 = null } },
@@ -280,10 +284,10 @@ test "a form's fields as an enum, and the label of each field of a form that dec
     try expectEqual(null, F.problem);
     try expectEqual(std.meta.FieldEnum(Note), F.FieldOf(.Note));
     try expectEqual(1, @backingInt(F.FieldOf(.Note).pinned));
-    try expectEqualStrings("Title", F.labelOf(.Note, .title).?);
-    try expectEqualStrings("Pin to the top", F.labelOf(.Note, .pinned).?);
+    try expectEqualStrings("Title", F.labelOf(.Note, .title, .english).?);
+    try expectEqualStrings("Pin to the top", F.labelOf(.Note, .pinned, .english).?);
     // A form whose type declares no label has none.
-    try expectEqual(null, F.labelOf(.Plain, .title));
+    try expectEqual(null, F.labelOf(.Plain, .title, .english));
 }
 
 /// A machine of one view, whose names, types and tables a test changes one at a time.

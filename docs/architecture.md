@@ -2496,8 +2496,10 @@ static inline uint64_t app_edit_RenameNote_title(app_core *, app_window_id windo
                                                  const char *value);
 static inline const char *app_RenameNote_error(const app_form *form, app_RenameNote_field field);
 static inline const char *app_RenameNote_hint(const app_form *form, app_RenameNote_field field);
-static inline const char *app_RenameNote_label(app_RenameNote_field field);  /* NULL for a value that is no field */
-static inline const char *app_RenameNote_placeholder(app_RenameNote_field field);  /* and one per other word */
+/* NULL for a value that is no field or no language */
+static inline const char *app_RenameNote_label(app_Language language, app_RenameNote_field field);
+/* and one per other word */
+static inline const char *app_RenameNote_placeholder(app_Language language, app_RenameNote_field field);
 static inline uint64_t app_report_Notes_Download(app_core *, uint64_t request_id, uint32_t step,
                                                  const app_Percent *data);
 static inline uint64_t app_resolve_Clipboard_Copy(app_core *, uint64_t request_id, uint32_t step);  /* no result */
@@ -2512,9 +2514,13 @@ static inline const app_window *app_find_window(const app_event *event, app_wind
 static inline const app_running *app_blocking(const app_event *event, app_window_id window);
 static inline const app_open_view *app_top(const app_window *window);  /* the last entry of its stack */
 static inline const app_open_view *app_find_view(const app_window *window, app_view_id view);  /* or NULL */
-#define APP_TEXT_trash "Trash"                                   /* one per text of the machine */
-static inline const char *app_SortOrder_text(app_SortOrder value);  /* NULL for a value that is no case */
-static inline const char *app_SortOrder_help(app_SortOrder value);  /* and one per other word of the enum */
+typedef enum app_text_id { APP_TEXT_trash = 0, /* … */ } app_text_id;  /* one per text of the machine */
+/* NULL for a value that is no text or no language */
+static inline const char *app_text(app_Language language, app_text_id text);
+/* NULL for a value that is no case or no language */
+static inline const char *app_SortOrder_text(app_Language language, app_SortOrder value);
+/* and one per other word of the enum */
+static inline const char *app_SortOrder_help(app_Language language, app_SortOrder value);
 ```
 
 - **Layout.** A string is UTF-8 and ends with a zero byte. An array is a pointer `x` and a count
@@ -2706,20 +2712,24 @@ static inline const char *app_SortOrder_help(app_SortOrder value);  /* and one p
   of a union, whose name C can't write or that is called as a word C, up to C23, or C++, up to
   C++20, reserves, a struct with a field `has_x` beside a `?T` called `x` or `x_len` beside a
   list `x`, or a prefix without a lowercase letter, whose names would meet its constants.
-- **Words.** Each text of the machine's `texts` is a string constant
-  `APP_TEXT_<name>`, a `#define` of a string literal, which C99, C++17 and Swift read as a
-  constant (Swift as a `String`). An enum among the types that cross that declares
-  `pub fn text(value: @This()) []const u8` gets `app_<Enum>_text(value)`, which returns the
-  text of the case, written when the header is, and `NULL` for a value that is no case; a
-  tagged union that declares `pub fn text(tag: std.meta.Tag(@This())) []const u8` gets
-  `app_<Union>_text(tag)`, which takes the tag. Every other public function of the enum that
-  takes the case alone and returns a `[]const u8` is a word of it too, such as `help`, and gets
-  `app_<Enum>_<word>(value)`, a union's `app_<Union>_<word>(tag)`. A form whose fields type
-  declares
-  `pub fn label(field: std.meta.FieldEnum(@This())) []const u8` gets `app_<Form>_label(field)`,
-  which returns the label of the field and `NULL` for a value that is no field, and so every
-  other public function of the type that takes the field alone and returns a `[]const u8`, such
-  as `placeholder`, gets `app_<Form>_<word>(field)`. A literal holds printable ASCII as it is,
+- **Words.** Every word is written once per language of the machine, whose enum the header has
+  as `app_<Language>`, and every function of a word takes a case of it first. Each text of the
+  machine's `texts` has an id `APP_TEXT_<name>` of `app_text_id`, and `app_text(language, id)`
+  returns it from a `static const char *const` array of each language, `NULL` for a value
+  that is no text or no language: a shell reads a text with no core. An enum among the types
+  that cross that declares `pub fn text(value: @This(), language: Language) []const u8` gets
+  `app_<Enum>_text(language, value)`, a `switch` per language, which returns the text of the
+  case, written when the header is, and `NULL` for a value that is no case or no language; a
+  tagged union that declares `pub fn text(tag: std.meta.Tag(@This()), language: Language)
+  []const u8` gets `app_<Union>_text(language, tag)`, which takes the tag. Every other public
+  function of the enum that takes the case and the language and returns a `[]const u8` is a
+  word of it too, such as `help`, and gets `app_<Enum>_<word>(language, value)`, a union's
+  `app_<Union>_<word>(language, tag)`. A form whose fields type declares
+  `pub fn label(field: std.meta.FieldEnum(@This()), language: Language) []const u8` gets
+  `app_<Form>_label(language, field)`, which returns the label of the field and `NULL` for a
+  value that is no field or no language, and so every other public function of the type that
+  takes the field and the language and returns a `[]const u8`, such as `placeholder`, gets
+  `app_<Form>_<word>(language, field)`. A literal holds printable ASCII as it is,
   escapes `"`, `\` and `?` (no trigraph), writes a newline as `\n` and every other byte, UTF-8
   among them, as a three-digit octal escape, which can't run into the character after it, as a
   hex escape can. A text with values in it is

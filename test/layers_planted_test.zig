@@ -103,9 +103,6 @@ test "a module whose root file the check isn't given is refused, and one it is g
 /// A machine for an instance of the library's host.
 const M = uim.Compiled(.{
     .start = .to(.Home),
-    .texts = struct {
-        pub const title = "Home";
-    },
     .state = struct {},
     .views = &.{.{ .name = .Home, .kind = .main, .actions = &.{} }},
 });

@@ -264,7 +264,7 @@ pub fn build(b: *std.Build) void {
         },
         .{
             .name = "field_without_label",
-            .@"error" = "error: forms.Note.label: of body: the label is empty; " ++
+            .@"error" = "error: forms.Note.label: of body in german: the label is empty; " ++
                 "a form that declares labels labels every field",
         },
         .{

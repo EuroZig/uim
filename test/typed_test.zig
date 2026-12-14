@@ -578,11 +578,24 @@ test "a shown event carries the actions withheld for a reason, each with its ids
     try expectEqualStrings("Empty: nothing to count", std.mem.span(shown.withheld[0].why));
 }
 
-test "the header has the machine's texts and the text of each case of an enum that has one" {
-    // The same constants in Zig and in C.
-    try expectEqualStrings(t.texts.pick, h.T_TEXT_pick);
-    try expectEqualStrings(g.texts.tricky, h.T_TEXT_tricky);
-    try expectEqualStrings("", h.T_TEXT_empty);
+test "the header has the machine's texts in each language and the text of each case of an enum that has one" {
+    const en = h.T_Language_english;
+    const de = h.T_Language_german;
+    // The languages are an enum of the header, though no value of them crosses.
+    try expectEqual(.{ 0, 1 }, .{ en, de });
+    try expectEqual(t.Language, g.Language);
+    // The same texts in Zig and in C, by their ids, in each language.
+    try expectEqual(.{ 0, 1, 2 }, .{ h.T_TEXT_pick, h.T_TEXT_tricky, h.T_TEXT_empty });
+    inline for (.{ .english, .german }, .{ en, de }) |language, c| {
+        inline for (.{ "pick", "tricky", "empty" }) |name| try expectEqualStrings(
+            @field(g.texts.of(language), name),
+            std.mem.span(h.t_text(c, @field(h, "T_TEXT_" ++ name))),
+        );
+    }
+    try expectEqualStrings("W\u{e4}hlen", std.mem.span(h.t_text(de, h.T_TEXT_pick)));
+    // NULL for a value that is no text and for one that is no language.
+    try expectEqual(null, h.t_text(en, 3));
+    try expectEqual(null, h.t_text(2, h.T_TEXT_pick));
     // An escaped text is written so that C reads its bytes, UTF-8 too, and no trigraph.
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -590,32 +603,70 @@ test "the header has the machine's texts and the text of each case of an enum th
     try std.testing.expect(std.mem.indexOf(
         u8,
         out.written(),
-        "#define T_TEXT_tricky \"\\\"Say \\\\what\\\"\\?\\?=\\n\\011next \\342\\200\\246 \\360\\237\\230\\200\"\n",
+        "        \"\\\"Say \\\\what\\\"\\?\\?=\\n\\011next \\342\\200\\246 \\360\\237\\230\\200\",\n",
     ) != null);
-    // An enum's text, and NULL for a value that is no case.
-    try expectEqualStrings("Fast", std.mem.span(h.t_Speed_text(h.T_Speed_fast)));
-    try expectEqualStrings(t.Speed.very_slow.text(), std.mem.span(h.t_Speed_text(h.T_Speed_very_slow)));
-    try expectEqual(null, h.t_Speed_text(99));
+    // An enum's text in each language, and NULL for a value that is no case or no language.
+    try expectEqualStrings("Fast", std.mem.span(h.t_Speed_text(en, h.T_Speed_fast)));
+    try expectEqualStrings("Schnell", std.mem.span(h.t_Speed_text(de, h.T_Speed_fast)));
+    try expectEqualStrings(t.Speed.very_slow.text(.german), std.mem.span(h.t_Speed_text(de, h.T_Speed_very_slow)));
+    try expectEqual(null, h.t_Speed_text(en, 99));
+    try expectEqual(null, h.t_Speed_text(2, h.T_Speed_fast));
     // An enum without a text has no function.
     try expect(!@hasDecl(h, "t_Pace_text"));
     // A union's text takes the tag.
-    try expectEqualStrings("A group", std.mem.span(h.t_Shape_text(h.T_Shape_group)));
-    try expectEqualStrings(t.Shape.text(.inverse), std.mem.span(h.t_Shape_text(h.T_Shape_inverse)));
-    try expectEqual(null, h.t_Shape_text(99));
+    try expectEqualStrings("A group", std.mem.span(h.t_Shape_text(en, h.T_Shape_group)));
+    try expectEqualStrings(t.Shape.text(.inverse, .german), std.mem.span(h.t_Shape_text(de, h.T_Shape_inverse)));
+    try expectEqual(null, h.t_Shape_text(de, 99));
+}
+
+test "a machine of one language has an enum of one case, and one without words has neither" {
+    const Language = enum { english };
+    const Texts = struct {
+        save: []const u8,
+
+        pub fn of(_: Language) @This() {
+            return .{ .save = "Save" };
+        }
+    };
+    const one: uim.Machine = .{
+        .start = .to(.Home),
+        .state = struct {},
+        .languages = Language,
+        .texts = Texts,
+        .views = &.{.{ .name = .Home, .kind = .main }},
+    };
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try uim.header.write(uim.Compiled(one), "o", &out.writer);
+    try expect(std.mem.indexOf(u8, out.written(), "    O_Language_english = 0,\n} o_Language;") != null);
+    try expect(std.mem.indexOf(u8, out.written(), "    O_TEXT_save = 0,\n} o_text_id;") != null);
+    try expect(std.mem.indexOf(u8, out.written(), "o_text(o_Language language, o_text_id text)") != null);
+
+    const none: uim.Machine = .{
+        .start = .to(.Home),
+        .state = struct {},
+        .views = &.{.{ .name = .Home, .kind = .main }},
+    };
+    out.clearRetainingCapacity();
+    try uim.header.write(uim.Compiled(none), "o", &out.writer);
+    try expect(std.mem.indexOf(u8, out.written(), "Language {") == null);
+    try expect(std.mem.indexOf(u8, out.written(), "o_text_id") == null);
+    try expect(std.mem.indexOf(u8, out.written(), "*o_text(") == null);
 }
 
 test "the header has every word of an enum and of a union, and no other function of theirs" {
-    // A word is a public function that takes the case alone and returns a []const u8.
-    try expectEqualStrings("Goes fast", std.mem.span(h.t_Speed_help(h.T_Speed_fast)));
-    try expectEqualStrings(t.Speed.very_slow.help(), std.mem.span(h.t_Speed_help(h.T_Speed_very_slow)));
-    try expectEqual(null, h.t_Speed_help(99));
+    // A word is a public function that takes the case and the language and returns a []const u8.
+    try expectEqualStrings("Goes fast", std.mem.span(h.t_Speed_help(h.T_Language_english, h.T_Speed_fast)));
+    try expectEqualStrings("Geht kaum", std.mem.span(h.t_Speed_help(h.T_Language_german, h.T_Speed_very_slow)));
+    try expectEqual(null, h.t_Speed_help(h.T_Language_german, 99));
     try expect(!@hasDecl(h, "t_Speed_times"));
     try expect(!@hasDecl(h, "t_Speed_rank"));
     // A union's words take the tag.
-    try expectEqualStrings("Groups", std.mem.span(h.t_Shape_plural(h.T_Shape_group)));
-    try expectEqual(null, h.t_Shape_plural(99));
+    try expectEqualStrings("Groups", std.mem.span(h.t_Shape_plural(h.T_Language_english, h.T_Shape_group)));
+    try expectEqualStrings("Gruppen", std.mem.span(h.t_Shape_plural(h.T_Language_german, h.T_Shape_group)));
+    try expectEqual(null, h.t_Shape_plural(h.T_Language_english, 99));
     // The library and the header list the same words.
-    const words = comptime uim.check.wordsOf(t.Speed);
+    const words = comptime uim.check.wordsOf(t.Speed, t.Language);
     try expectEqual(2, words.len);
     try expectEqualStrings("text", words[0]);
     try expectEqualStrings("help", words[1]);
@@ -643,6 +694,9 @@ test "the header the build writes carries the doc comments of the machine's sour
     // A word of a form's field.
     try has("/* A second word of each field, which the header has as `t_Rename_placeholder`. */\n" ++
         "/* The placeholder of a field of the form Rename");
+    // A text, above its id.
+    try has("    /* What picks: a text's doc comment, which the header writes above its id. */\n" ++
+        "    T_TEXT_pick = 0,\n");
     // A comment that would end the C comment, open another or hold a trigraph, and an empty line.
     try has("    /* How many are done: a comment that holds * /, / * and ? ?= in the source,\n     *\n" ++
         "     * and an empty line, which the header writes so that the comment ends where it should. */\n" ++
@@ -657,21 +711,27 @@ test "the header the build writes carries the doc comments of the machine's sour
 }
 
 test "the header has the label of each field of a form that declares labels" {
-    // The same labels in Zig and in C, and NULL for a value that is no field.
-    try expectEqualStrings("New name", g.labelOf(.Rename, .name).?);
-    try expectEqualStrings("New name", std.mem.span(h.t_Rename_label(h.T_Rename_name)));
-    try expectEqualStrings(g.labelOf(.Rename, .keep).?, std.mem.span(h.t_Rename_label(h.T_Rename_keep)));
-    try expectEqual(null, h.t_Rename_label(7));
+    // The same labels in Zig and in C, in each language, and NULL for a value that is no field or
+    // no language.
+    const en = h.T_Language_english;
+    const de = h.T_Language_german;
+    try expectEqualStrings("New name", g.labelOf(.Rename, .name, .english).?);
+    try expectEqualStrings("New name", std.mem.span(h.t_Rename_label(en, h.T_Rename_name)));
+    try expectEqualStrings("Neuer Name", std.mem.span(h.t_Rename_label(de, h.T_Rename_name)));
+    try expectEqualStrings(g.labelOf(.Rename, .keep, .german).?, std.mem.span(h.t_Rename_label(de, h.T_Rename_keep)));
+    try expectEqual(null, h.t_Rename_label(en, 7));
+    try expectEqual(null, h.t_Rename_label(2, h.T_Rename_name));
 
-    // Every other word of a field, by the same rule: a public function that takes the field alone
-    // and returns a []const u8. A word other than the label may be empty.
-    try expectEqualStrings("A name of letters", std.mem.span(h.t_Rename_placeholder(h.T_Rename_name)));
-    try expectEqualStrings("", std.mem.span(h.t_Rename_placeholder(h.T_Rename_keep)));
-    try expectEqual(null, h.t_Rename_placeholder(7));
+    // Every other word of a field, by the same rule: a public function that takes the field and
+    // the language and returns a []const u8. A word other than the label may be empty.
+    try expectEqualStrings("A name of letters", std.mem.span(h.t_Rename_placeholder(en, h.T_Rename_name)));
+    try expectEqualStrings("Mindestens 8 Zeichen", std.mem.span(h.t_Rename_placeholder(de, h.T_Rename_password)));
+    try expectEqualStrings("", std.mem.span(h.t_Rename_placeholder(de, h.T_Rename_keep)));
+    try expectEqual(null, h.t_Rename_placeholder(en, 7));
     try expect(!@hasDecl(h, "t_Rename_repeated"));
     try expect(!@hasDecl(h, "t_Rename_rank"));
     // The library and the header list the same words, in the order the type declares them.
-    const words = comptime uim.check.fieldWordsOf(t.RenameFields);
+    const words = comptime uim.check.fieldWordsOf(t.RenameFields, t.Language);
     try expectEqual(2, words.len);
     try expectEqualStrings("label", words[0]);
     try expectEqualStrings("placeholder", words[1]);
@@ -681,10 +741,11 @@ test "the header has the label of each field of a form that declares labels" {
     const Plain_M = uim.Compiled(.{
         .start = .to(.Home),
         .state = struct {},
+        .languages = t.Language,
         .forms = &.{.{ .name = .Plain, .type = Plain }},
         .views = &.{.{ .name = .Home, .kind = .main, .form = .Plain }},
     });
-    try expectEqual(null, Plain_M.labelOf(.Plain, .name));
+    try expectEqual(null, Plain_M.labelOf(.Plain, .name, .german));
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try uim.header.write(Plain_M, "p", &out.writer);
@@ -1250,12 +1311,12 @@ fn describePick(w: *Io.Writer, pick: *const h.t_Pick) Io.Writer.Error!void {
 /// A union as a shell reads it: the field of the case its tag names, which is not NULL.
 fn describeShape(w: *Io.Writer, of: [*c]const h.t_Shape) Io.Writer.Error!void {
     const shape: *const h.t_Shape = of;
-    try w.print("{s}", .{h.t_Shape_text(shape.tag)});
+    try w.print("{s}", .{h.t_Shape_text(h.T_Language_english, shape.tag)});
     switch (shape.tag) {
         h.T_Shape_none => {},
         h.T_Shape_label => try w.print(":{s}", .{shape.label}),
         h.T_Shape_count => try w.print(":{d}", .{shape.count.*}),
-        h.T_Shape_speed => try w.print(":{s}", .{h.t_Speed_text(shape.speed.*)}),
+        h.T_Shape_speed => try w.print(":{s}", .{h.t_Speed_text(h.T_Language_english, shape.speed.*)}),
         h.T_Shape_at => try w.print(":{d}", .{shape.at.*.x}),
         h.T_Shape_inverse => {
             try w.writeAll("(");

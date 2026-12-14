@@ -4,14 +4,24 @@
 const uim = @import("uim");
 const options = @import("machine_options");
 
+/// The one language the app speaks.
+pub const Language = enum { english };
+
 /// What the app says, on every platform.
-pub const texts = struct {
-    pub const version = "Version " ++ options.version;
+pub const Texts = struct {
+    version: []const u8,
+
+    pub fn of(language: Language) Texts {
+        return switch (language) {
+            .english => .{ .version = "Version " ++ options.version },
+        };
+    }
 };
 
 pub const machine: uim.Machine = .{
     .start = .to(.Home),
-    .texts = texts,
+    .languages = Language,
+    .texts = Texts,
     .state = struct {},
     .views = &.{
         .{ .name = .Home, .kind = .main, .actions = &.{} },

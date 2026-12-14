@@ -27,9 +27,9 @@ static void on_event(void *ctx, const t_event *event) {
         t_edit_Rename_keep(core, window->id, window->revision, 1);
     (void)t_Rename_hint(top ? top->form : NULL, T_Rename_keep);
     /* The label of a field: a constant of the form, NULL for a value that is no field. */
-    if (rename) (void)t_Rename_label(T_Rename_name)[0];
+    if (rename) (void)t_Rename_label(T_Language_english, T_Rename_name)[0];
     /* Another word of a field, by the same rule. */
-    if (rename) (void)t_Rename_placeholder(T_Rename_name)[0];
+    if (rename) (void)t_Rename_placeholder(T_Language_german, T_Rename_name)[0];
     (void)t_view_name(t_top(window) ? t_top(window)->view_id : T_VIEW_Home);
     /* The window by its id, and its kind, named for a log. */
     if (window && t_find_window(event, window->id) == window) (void)t_window_kind_name(window->kind);
@@ -82,7 +82,7 @@ static void on_event(void *ctx, const t_event *event) {
             const t_Speed *speed = t_progress_Fs_Pick(&event->shown->running[i]);
             if (gauge && gauge->has_phase) (void)gauge->phase[0];
             if (gauge) (void)gauge->done;
-            if (speed) (void)t_Speed_text(*speed);
+            if (speed) (void)t_Speed_text(T_Language_english, *speed);
             /* A call that asks the person: the view it asks with, named for a log. */
             if (event->shown->running[i].has_asking) (void)t_view_name(event->shown->running[i].asking);
         }
@@ -92,7 +92,7 @@ static void on_event(void *ctx, const t_event *event) {
         const t_Gauge *gauge = t_progress_as_Gauge(t_blocking(event, window ? window->id : 0));
         const t_Speed *speed = t_progress_as_Speed(t_blocking(event, window ? window->id : 0));
         if (gauge) (void)gauge->done;
-        if (speed) (void)t_Speed_text(*speed);
+        if (speed) (void)t_Speed_text(T_Language_english, *speed);
     }
     /* The view model by its type, whichever view it is: NULL for a view with another type. */
     {
@@ -101,15 +101,13 @@ static void on_event(void *ctx, const t_event *event) {
         if (model && model->has_last) (void)model->last[0];
         if (tally) (void)tally->count;
     }
-    /* The app's words: a constant, and the text of an enum's case. */
-    if (home && home->has_last) (void)t_Speed_text(T_Speed_slow);
-    (void)t_Speed_text(T_Speed_fast)[0];
+    /* The app's words: a text by its id, and the text of an enum's case, each in a language. */
+    if (home && home->has_last) (void)t_Speed_text(T_Language_english, T_Speed_slow);
+    (void)t_Speed_text(T_Language_german, T_Speed_fast)[0];
+    (void)t_text(T_Language_english, T_TEXT_tricky)[0];
     t_release_event(event);
 }
 
-/* A text is a string constant, its escapes read as the 29 bytes of the Zig text. */
-static const char pick_text[] = T_TEXT_pick;
-typedef char tricky_has_29_bytes[sizeof(T_TEXT_tricky) == 29 + 1 ? 1 : -1];
 
 static void on_effect(void *ctx, const t_effect *effect) {
     t_core *core = (t_core *)ctx;
@@ -123,7 +121,7 @@ static void on_effect(void *ctx, const t_effect *effect) {
         case T_Shape_label: (void)pick->shape.label[0]; break;
         case T_Shape_inverse: (void)pick->shape.inverse->tag; break;
         case T_Shape_group: (void)pick->shape.group->shapes_len; break;
-        default: (void)t_Shape_text(pick->shape.tag); break;
+        default: (void)t_Shape_text(T_Language_german, pick->shape.tag); break;
         }
     }
     if (pick && subject) {
@@ -197,7 +195,7 @@ int shell_main(void) {
     range = t_slice(core, window, 1, T_LIST_items, 0, 10);
     if (t_items_items(range)) (void)t_items_items(range)[0].name;
     t_release_range(range);
-    (void)pick_text;
+    (void)t_text(T_Language_german, T_TEXT_pick)[0];
     t_destroy(core);
     return 0;
 }

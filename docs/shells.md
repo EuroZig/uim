@@ -136,10 +136,13 @@ with the same steps ([getting-started.md](getting-started.md), section 4).
   none did; a view an error opened holds it in its view model, worded by the core. The app's
   error, which no window shows, is `shown->error` with its model `app_app_error_model(shown)`:
   draw it where the platform shows what belongs to no window.
-- [ ] **Words are the core's.** Every text a view shows comes from its view model, a text constant
-  `APP_TEXT_<name>`, or a word of an enum's case or a form's field (`app_<Enum>_text`,
-  `app_<Form>_label`). Only the platform's own words, such as its standard menus, stay in the
-  shell.
+- [ ] **Words are the core's.** Every text a view shows comes from its view model, a text of the
+  machine (`app_text(language, APP_TEXT_<name>)`), or a word of an enum's case or a form's
+  field (`app_<Enum>_text(language, value)`, `app_<Form>_label(language, field)`). Only the
+  platform's own words, such as its standard menus, stay in the shell.
+- [ ] **One language for every word.** Pick a case of `app_<Language>` once, from the language
+  the platform gives the app among those the machine names, and pass it to every word the
+  shell reads, as the core speaks the same one.
 
 ## 7. Sending actions
 

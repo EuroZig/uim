@@ -44,8 +44,8 @@
 //!   payload, and `PayloadOf(action)`, the one payload type of an action
 //! - `Subject`, the machine's one type of what a call acts on
 //! - `FieldOf(form)`, the fields of a form as an enum, and
-//!   `labelOf(form, field)`, the label its fields type declares for a field,
-//!   one of the words of a field (`check.fieldWordsOf`);
+//!   `labelOf(form, field, language)`, the label its fields type declares for
+//!   a field in a language, one of the words of a field (`check.fieldWordsOf`);
 //!   `NotesOf(form)`, a text per field, and `FlagsOf(form)`, a flag per field
 //! - `machine`, the tables (machine.zig), with the actions each view accepts
 //! - `digest`, a hash of the machine's names, types and tables (digest.zig)
@@ -94,9 +94,11 @@ pub fn Compiled(comptime d: def.Machine) type {
 
         /// The live state the conditions read.
         pub const State = d.state;
-        /// The machine's texts (`def.Machine.texts`): a namespace of
-        /// constants a view model, a test and the app core read, and the
-        /// header exports as `<P>_TEXT_<name>`.
+        /// The languages the app speaks (`def.Machine.languages`), an enum.
+        pub const Language = d.languages;
+        /// The machine's texts (`def.Machine.texts`): a struct of a field
+        /// per text, whose `of(language)` a view model, a test and the app
+        /// core read, and the header exports by the ids `<P>_TEXT_<name>`.
         pub const texts = d.texts;
 
         pub const View = EnumOf(namesOf(d.views));
@@ -752,11 +754,11 @@ pub fn Compiled(comptime d: def.Machine) type {
             @setEvalBranchQuota(quota);
             return std.meta.FieldEnum(FieldsOf(form));
         }
-        /// The label of `field` of `form`: the `label` its fields type
-        /// declares, or null for a form whose type declares none.
-        pub fn labelOf(comptime form: Form, field: FieldOf(form)) ?[]const u8 {
+        /// The label of `field` of `form` in `language`: the `label` its
+        /// fields type declares, or null for a form whose type declares none.
+        pub fn labelOf(comptime form: Form, field: FieldOf(form), language: Language) ?[]const u8 {
             const F = FieldsOf(form);
-            return if (@hasDecl(F, "label")) F.label(field) else null;
+            return if (@hasDecl(F, "label")) F.label(field, language) else null;
         }
         pub fn NotificationOf(comptime kind: NotificationKind) type {
             return @FieldType(Notification, @tagName(kind));
