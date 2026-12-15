@@ -143,6 +143,17 @@ that writes a value and the one that writes a list of them, a type worked out fr
 fields (`cabi.zig`), and a pass over a file with the table it fills (`docs.zig`). A machine and
 its conditions name each other too, as a condition is typed on the machine that names it.
 
+**A tool that shows a machine reads its outline.** `uim.Outline(M)` (`src/outline.zig`) lists a
+compiled machine whole, at compile time, as nodes and edges: a node for each kind of window,
+view, route, operation, effect, task and source, by its name, and an edge for each target of the
+tables (`machine.targetsOf`), from the node its place is of to the nodes it leads to, with what
+guards it: the condition of an action's `when` or of a case of a route, which holds, that of a
+view's `requires` or of a dialog the model opens, which fails, or the error of an error route.
+Each node lists the edges that lead to it and those whose place is of it. It holds names and
+indices alone and reads nothing at run time, so every tool reads one list of what the machine
+holds, in the machine's own words. What is no target is no edge: the tasks an action, an
+operation or a source starts, the operation a task runs, the effects an operation lists.
+
 **Two words name more than one thing.** The docs and the API say which one by what stands
 beside the word:
 
@@ -631,6 +642,15 @@ window (`Runtime(M).One`).
     holds of it, such as a secret
   - Uses: The simulator, a test and a host each drive a session, with a toy `App`
   - Zig: `src/message_log.zig`, `test/message_log_test.zig`, `test/secret_test.zig`
+- Outline
+  - What: The outline of a machine (§1) has a node for every value of each enum that names a
+    kind of window, a view, a route, an operation, an effect, a task or a source, by its name,
+    and an edge for every target, each once, from the node of its place to the nodes it leads
+    to, with its guard as the machine's `conditions` name it; each node lists the edges into it
+    and out of it
+  - Uses: Each machine of the files of `test/` that hold machines alone, and a machine with a
+    place of every kind, whose outline is checked by name
+  - Zig: `src/outline.zig`, `test/outline_test.zig`
 - A large machine
   - What: A machine of 200 effects, 64 operations, 60 views and 124 actions compiles, routes
     every effect, runs a call, writes, reads and replays its log, writes its header and lists

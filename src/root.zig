@@ -16,6 +16,8 @@ pub const runtime = @import("runtime.zig");
 pub const sim = @import("sim.zig");
 /// The messages of a session, recorded and replayed.
 pub const message_log = @import("message_log.zig");
+/// A compiled machine listed whole, as nodes and edges, for a tool that shows it.
+pub const outline = @import("outline.zig");
 pub const host = @import("host.zig");
 pub const abi = @import("abi.zig");
 pub const header = @import("header.zig");
@@ -43,6 +45,8 @@ pub const Compiled = compile.Compiled;
 pub const Runtime = runtime.Runtime;
 pub const Host = host.Host;
 pub const MessageLog = message_log.MessageLog;
+/// The outline of a compiled machine: its nodes by their names, and its targets as edges.
+pub const Outline = outline.Outline;
 /// The values of the forms of a machine, as an app core holds them.
 pub const FormStore = form_store.FormStore;
 /// `result`, or the end of the process if memory ran out: how a hook of an
@@ -71,6 +75,7 @@ test {
     // Reached through a declaration of `sim` that its tests don't analyse.
     _ = sim.sessions;
     _ = message_log;
+    _ = outline;
     _ = host;
     _ = abi;
     _ = header;

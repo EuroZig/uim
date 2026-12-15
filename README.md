@@ -21,6 +21,8 @@ What it is:
   through a host against a fake of the world, and holds the invariants after every event. It
   counts what of the machine a session reached, and what the app core states is sometimes so.
 - **A message log** (`uim.MessageLog`) that records a session and replays it on a fresh core.
+- **An outline** (`uim.Outline`) that lists a machine whole, its nodes by their names and its
+  targets as the edges between them, for a tool that shows it.
 
 What it is not:
 
@@ -262,6 +264,11 @@ The API of each part is described at the top of its file and on its declarations
   replaying one of another build as one of the same, and stopping at the first message whose
   check differs, which holds of a refusal its reason and not its words; `messagesOnly` and `Reader.initMessages`
   write and read the lines of messages without the first line, as the simulator does
+- `src/outline.zig`: `Outline(M)`, a compiled machine listed at compile time, of names and
+  indices alone: a node for each kind of window, view, route, operation, effect, task and
+  source, an edge for each target of the tables, from the node of its place to the nodes it
+  leads to, with the condition or the error that guards it, and for each node the edges into
+  it and out of it
 - `src/layers.zig`: `layers.Layering(Layer)`, which checks that a project's files keep to their
   layers: from their source, their imports, their IO and what they read of the process, with
   names followed across files, through constants of expressions and of nested containers, and

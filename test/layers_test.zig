@@ -65,6 +65,7 @@ const files = [_]check.File{
     file("typed.zig", .machine),
     file("must.zig", .machine),
     file("form_store.zig", .machine),
+    file("outline.zig", .machine),
     file("cabi.zig", .c_layout),
     file("runtime.zig", .runtime),
     file("sim.zig", .simulator),
@@ -186,7 +187,7 @@ test "the check by type walks a chain of types as long as a project makes, and r
 test "the types of each layer hold no IO it may not do" {
     try check.expectTypes(rules.machine, &.{
         uim.def,     uim.machine, uim.check,      uim.stacks,
-        uim.compile, uim.typed,   uim.form_store,
+        uim.compile, uim.typed,   uim.form_store, uim.outline,
     });
     try check.expectTypes(rules.c_layout, &.{uim.cabi});
     try check.expectTypes(rules.runtime, &.{uim.runtime});
