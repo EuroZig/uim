@@ -14,6 +14,7 @@
 const std = @import("std");
 const uim = @import("uim");
 const M = @import("machine").M;
+const doc_files = @import("doc_files.zig");
 
 const usage = "usage: uim-gen --prefix=<prefix> [--source=<folder> ...] [--deps=<file>] <out.h>\n";
 
@@ -53,47 +54,12 @@ pub fn main(init: std.process.Init) !u8 {
     // The doc comments of the files that may declare the types of the header.
     var docs: uim.docs.Docs = .init(init.gpa);
     defer docs.deinit();
-    var read: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var tried: std.StringHashMapUnmanaged(void) = .empty;
-    for (comptime uim.header.documented(M)) |name| for (try uim.docs.filesOf(arena, name)) |file| {
-        if ((try tried.getOrPut(arena, file.path)).found_existing) continue;
-        for (sources.items) |folder| {
-            const path = try std.fs.path.join(arena, &.{ folder, file.path });
-            const source = std.Io.Dir.cwd().readFileAllocOptions(io, path, arena, .unlimited, .of(u8), 0) catch |err|
-                switch (err) {
-                    error.FileNotFound, error.NotDir => continue,
-                    else => |e| return e,
-                };
-            try docs.add(file.prefix, source);
-            try read.put(arena, path, {});
-            break;
-        }
-    };
+    const read = try doc_files.read(arena, io, &docs, comptime uim.header.documented(M), sources.items);
 
     var out: std.Io.Writer.Allocating = .init(init.gpa);
     defer out.deinit();
     try uim.header.writeDocumented(M, prefix.?, &docs, &out.writer);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path.?, .data = out.written() });
-
-    if (deps_path) |deps| {
-        var rule: std.Io.Writer.Allocating = .init(init.gpa);
-        defer rule.deinit();
-        try escaped(&rule.writer, out_path.?);
-        try rule.writer.writeByte(':');
-        for (read.keys()) |path| {
-            try rule.writer.writeAll(" \\\n  ");
-            try escaped(&rule.writer, path);
-        }
-        try rule.writer.writeByte('\n');
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = deps, .data = rule.written() });
-    }
+    if (deps_path) |deps| try doc_files.writeRule(init.gpa, io, deps, out_path.?, read);
     return 0;
-}
-
-/// Writes `path` as a Makefile's rule reads it: a space with a backslash before it.
-fn escaped(w: *std.Io.Writer, path: []const u8) std.Io.Writer.Error!void {
-    for (path) |ch| {
-        if (ch == ' ') try w.writeByte('\\');
-        try w.writeByte(ch);
-    }
 }

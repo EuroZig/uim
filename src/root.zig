@@ -3,7 +3,8 @@
 //! simulator (uim/docs/ui-machine-format.md), the log that records the
 //! messages of a session and replays them, and the replay that follows a log
 //! as it grows. `header` writes the C header of
-//! a machine's ABI, which `uim-gen` is built around.
+//! a machine's ABI, which `uim-gen` is built around, and `page` the page of its outline, which
+//! `uim-page` is.
 
 pub const def = @import("def.zig");
 pub const machine = @import("machine.zig");
@@ -19,6 +20,8 @@ pub const sim = @import("sim.zig");
 pub const message_log = @import("message_log.zig");
 /// A compiled machine listed whole, as nodes and edges, for a tool that shows it.
 pub const outline = @import("outline.zig");
+/// The outline of a machine written as one HTML page, which `uim-page` is built around.
+pub const page = @import("page.zig");
 /// A log replayed as it grows, with what each message led to kept.
 pub const follow = @import("follow.zig");
 pub const host = @import("host.zig");
@@ -82,6 +85,7 @@ test {
     _ = sim.sessions;
     _ = message_log;
     _ = outline;
+    _ = page;
     _ = follow;
     _ = host;
     _ = abi;

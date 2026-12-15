@@ -38,11 +38,15 @@ const Layer = enum {
     host,
     /// The functions a shell calls, around the host.
     c_abi,
+    /// The doc comments of a machine's source, which the header and the page carry.
+    docs,
     /// What writes the C header of a machine.
     header,
+    /// What writes the page of a machine's outline.
+    page,
     /// What a project imports: everything.
     library,
-    /// `uim-gen`, a program run at build time.
+    /// `uim-gen` and `uim-page`, programs run at build time, and the files they read.
     tool,
     /// What a test of a project checks its layers and its machine's stacks with; it prints what
     /// it finds.
@@ -81,11 +85,14 @@ const files = [_]check.File{
     file("host.zig", .host),
     file("abi.zig", .c_abi),
     file("header.zig", .header),
-    file("docs.zig", .header),
+    file("docs.zig", .docs),
+    file("page.zig", .page),
     file("layers.zig", .testing),
     file("stacks_expect.zig", .testing),
     .ofModule("uim", "root.zig", .library, @embedFile("src/root.zig")),
     file("gen_main.zig", .tool),
+    file("page_main.zig", .tool),
+    file("doc_files.zig", .tool),
 };
 
 const rules: std.enums.EnumFieldStruct(Layer, check.Rules, null) = .{
@@ -103,15 +110,17 @@ const rules: std.enums.EnumFieldStruct(Layer, check.Rules, null) = .{
     .follow = .{ .imports = &.{ .machine, .runtime, .message_log }, .io = .none },
     .host = .{ .imports = &.{ .assertions, .machine, .runtime }, .io = .threads },
     .c_abi = .{ .imports = &.{ .machine, .c_layout, .runtime, .message_log, .host }, .io = .threads },
-    .header = .{ .imports = &.{ .assertions, .machine, .c_layout, .runtime, .c_abi, .header }, .io = .none },
+    .docs = .{ .imports = &.{}, .io = .none },
+    .header = .{ .imports = &.{ .assertions, .machine, .c_layout, .runtime, .c_abi, .docs, .header }, .io = .none },
+    .page = .{ .imports = &.{ .machine, .docs }, .io = .none },
     .library = .{
         .imports = &.{
-            .program, .assertions, .machine, .c_layout, .runtime, .simulator, .crash, .message_log,
-            .follow,  .host,       .c_abi,   .header,   .testing,
+            .program, .assertions, .machine, .c_layout, .runtime, .simulator, .crash,   .message_log,
+            .follow,  .host,       .c_abi,   .docs,     .header,  .page,      .testing,
         },
         .io = .none,
     },
-    .tool = .{ .imports = &.{}, .modules = &.{ "uim", "machine" }, .io = .any, .reads_process = true },
+    .tool = .{ .imports = &.{.tool}, .modules = &.{ "uim", "machine" }, .io = .any, .reads_process = true },
     .testing = .{ .imports = &.{.machine}, .io = .any },
 };
 
@@ -200,5 +209,7 @@ test "the types of each layer hold no IO it may not do" {
     try check.expectTypes(rules.follow, &.{uim.follow});
     try check.expectTypes(rules.host, &.{uim.host});
     try check.expectTypes(rules.c_abi, &.{uim.abi});
-    try check.expectTypes(rules.header, &.{ uim.header, uim.docs });
+    try check.expectTypes(rules.docs, &.{uim.docs});
+    try check.expectTypes(rules.header, &.{uim.header});
+    try check.expectTypes(rules.page, &.{uim.page});
 }

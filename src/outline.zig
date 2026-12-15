@@ -2,7 +2,10 @@
 //! tool that shows the machine: a node for each kind of window, view, route, operation, effect,
 //! task and source, by its name, and an edge for each target of the tables
 //! (`machine.targetsOf`), from the node its place is of to the nodes it leads to, with what
-//! guards it. Each node lists the edges that lead to it and those whose place is of it.
+//! guards it. Beside the targets, a use for each node one names that no target leads to: a task
+//! an action, an operation or a source starts or stops, the operation a task runs, an effect an
+//! operation lists and a dialog it asks with. Each node lists the edges and the uses that lead to
+//! it and those that are of it, and an operation its mode.
 //!
 //! It is made at compile time from `M.machine` and the machine as its author wrote it, and holds
 //! names and indices alone: no type and no value of the machine. It reads nothing at run time.
@@ -24,6 +27,26 @@ pub const Node = struct {
     into: []const Index,
     /// The edges whose place is of it, by their place in `edges`, in their order.
     out: []const Index,
+    /// The uses that name it, by their place in `uses`, in their order.
+    used_by: []const Index,
+    /// The uses that are of it, by their place in `uses`, in their order.
+    uses: []const Index,
+    /// The mode of an operation; null for a node of another kind.
+    mode: ?m.Mode,
+};
+
+/// How a use's node, or action, uses the node it names.
+pub const UseKind = enum {
+    /// An action, an operation or a source starts the task beside it (`starts`).
+    starts,
+    /// An action or an operation cancels the calls of the task (`stops`).
+    stops,
+    /// A task runs the operation.
+    runs,
+    /// An operation lists the effect: the app core's `step` may ask for it in a call of it.
+    lists,
+    /// An operation may ask the person with the view, a dialog (`asks`).
+    asks,
 };
 
 /// The outline of the compiled machine `M`.
@@ -51,6 +74,19 @@ pub fn Outline(comptime M: type) type {
             /// and `.close`.
             to: []const Index,
             guard: Guard,
+        };
+
+        /// A node that a node, or an action, names beside its targets.
+        pub const Use = struct {
+            kind: UseKind,
+            /// The node it is of, by its place in `nodes`: the view of its own action, the
+            /// operation, the task or the source. Null for a global or an app action, which stands
+            /// in no one node.
+            from: ?Index,
+            /// The action that starts or stops a task; null for a use of another node.
+            action: ?M.Action,
+            /// The node it names, by its place in `nodes`.
+            to: Index,
         };
 
         /// What the machine takes an edge on.
@@ -114,49 +150,55 @@ pub fn Outline(comptime M: type) type {
             break :blk &done;
         };
 
+        /// Every use, in the order of the tables: the tasks each global action, each of the app's
+        /// and each of every view starts and stops; of each operation the effects it lists, the
+        /// dialogs it asks with and the tasks it starts and stops; the operation of each task; and
+        /// the tasks each source starts.
+        pub const uses: []const Use = blk: {
+            @setEvalBranchQuota(100_000_000);
+            var out: []const Use = &.{};
+            for (t.global) |a| out = out ++ actionUses(null, a);
+            for (t.app) |info| out = out ++ actionUses(null, info.def.*);
+            for (t.views, 0..) |v, vi| {
+                for (v.actions) |a| out = out ++ actionUses(nodeOf(.view, vi), a);
+            }
+            for (t.operations, d.operations, 0..) |op, written, oi| {
+                const from = nodeOf(.operation, oi);
+                for (written.effects) |name| {
+                    const effect = @backingInt(@field(M.Effect, @tagName(name)));
+                    out = out ++ .{Use{ .kind = .lists, .from = from, .action = null, .to = nodeOf(.effect, effect) }};
+                }
+                out = out ++ usesOf(.asks, from, null, .view, op.asks) ++
+                    usesOf(.starts, from, null, .task, op.starts) ++ usesOf(.stops, from, null, .task, op.stops);
+            }
+            for (t.tasks, 0..) |task, ti| {
+                out = out ++ usesOf(.runs, nodeOf(.task, ti), null, .operation, &.{task.operation});
+            }
+            for (t.sources, 0..) |source, si| out = out ++ usesOf(.starts, nodeOf(.source, si), null, .task, source.starts);
+            break :blk out;
+        };
+
         /// Every node: the kinds of windows, the views, the routes, the operations, the effects,
         /// the tasks and the sources, each in the order of its enum.
         pub const nodes: []const Node = blk: {
             @setEvalBranchQuota(100_000_000);
             const total = firsts[counts.len - 1] + counts[counts.len - 1];
-            var into_counts: [total]usize = @splat(0);
-            var out_counts: [total]usize = @splat(0);
-            var into_total = 0;
-            var out_total = 0;
-            for (edges) |e| {
-                for (e.to) |n| into_counts[n] += 1;
-                into_total += e.to.len;
-                if (e.from) |f| {
-                    out_counts[f] += 1;
-                    out_total += 1;
-                }
+            var edges_to: [edges.len][]const Index = undefined;
+            var edges_from: [edges.len][]const Index = undefined;
+            for (edges, &edges_to, &edges_from) |e, *to, *from| {
+                to.* = e.to;
+                from.* = if (e.from) |f| &.{f} else &.{};
             }
-            var into_starts: [total]usize = undefined;
-            var out_starts: [total]usize = undefined;
-            var into_at = 0;
-            var out_at = 0;
-            for (0..total) |n| {
-                into_starts[n] = into_at;
-                out_starts[n] = out_at;
-                into_at += into_counts[n];
-                out_at += out_counts[n];
+            var uses_to: [uses.len][]const Index = undefined;
+            var uses_from: [uses.len][]const Index = undefined;
+            for (uses, &uses_to, &uses_from) |u, *to, *from| {
+                to.* = &.{u.to};
+                from.* = if (u.from) |f| &.{f} else &.{};
             }
-            var into_flat: [into_total]Index = undefined;
-            var out_flat: [out_total]Index = undefined;
-            var into_next = into_starts;
-            var out_next = out_starts;
-            for (edges, 0..) |e, ei| {
-                for (e.to) |n| {
-                    into_flat[into_next[n]] = ei;
-                    into_next[n] += 1;
-                }
-                if (e.from) |f| {
-                    out_flat[out_next[f]] = ei;
-                    out_next[f] += 1;
-                }
-            }
-            const into_done = into_flat;
-            const out_done = out_flat;
+            const into = byNode(total, &edges_to);
+            const out_edges = byNode(total, &edges_from);
+            const used_by = byNode(total, &uses_to);
+            const out_uses = byNode(total, &uses_from);
             var out: [total]Node = undefined;
             for (counts, 0..) |n, ki| {
                 const kind: Kind = @fromBackingInt(ki);
@@ -166,14 +208,64 @@ pub fn Outline(comptime M: type) type {
                         .kind = kind,
                         .index = i,
                         .name = nameOf(kind, i),
-                        .into = into_done[into_starts[at]..][0..into_counts[at]],
-                        .out = out_done[out_starts[at]..][0..out_counts[at]],
+                        .into = into[at],
+                        .out = out_edges[at],
+                        .used_by = used_by[at],
+                        .uses = out_uses[at],
+                        .mode = if (kind == .operation) t.operations[i].mode else null,
                     };
                 }
             }
             const done = out;
             break :blk &done;
         };
+
+        /// For each of `total` nodes, the places in a list of the items that name it, in their
+        /// order: `named[i]` holds the nodes item `i` names, each once.
+        fn byNode(comptime total: usize, comptime named: []const []const Index) [total][]const Index {
+            var lens: [total]usize = @splat(0);
+            var sum = 0;
+            for (named) |ns| for (ns) |n| {
+                lens[n] += 1;
+                sum += 1;
+            };
+            var starts: [total]usize = undefined;
+            var at = 0;
+            for (&starts, lens) |*start, len| {
+                start.* = at;
+                at += len;
+            }
+            var flat: [sum]Index = undefined;
+            var next = starts;
+            for (named, 0..) |ns, i| for (ns) |n| {
+                flat[next[n]] = i;
+                next[n] += 1;
+            };
+            const done = flat;
+            var out: [total][]const Index = undefined;
+            for (&out, starts, lens) |*o, start, len| o.* = done[start..][0..len];
+            return out;
+        }
+
+        /// The tasks the action `a`, of the node `from` or of none, starts and stops.
+        fn actionUses(comptime from: ?Index, comptime a: m.Action) []const Use {
+            const action = m.toEnum(M.Action, a.action);
+            return usesOf(.starts, from, action, .task, a.starts) ++ usesOf(.stops, from, action, .task, a.stops);
+        }
+
+        /// A use of `kind` of `from` for each of `named`, values of the enum of the nodes of `of`.
+        fn usesOf(
+            comptime kind: UseKind,
+            comptime from: ?Index,
+            comptime action: ?M.Action,
+            comptime of: Kind,
+            comptime named: []const Index,
+        ) []const Use {
+            var out: [named.len]Use = undefined;
+            for (&out, named) |*u, n| u.* = .{ .kind = kind, .from = from, .action = action, .to = nodeOf(of, n) };
+            const done = out;
+            return &done;
+        }
 
         fn nameOf(comptime kind: Kind, comptime i: usize) []const u8 {
             return switch (kind) {

@@ -134,6 +134,87 @@ fn expectWhole(comptime M: type) !void {
         try expectEqual(into, node.into.len);
         try expectEqual(out, node.out.len);
     }
+
+    // A use for every task, effect and dialog a node or an action names beside its targets, in
+    // the order of the tables, and each node lists those that name it and those of it, in order.
+    const expected_uses = comptime expectedUses(M, O);
+    try expectEqual(expected_uses.len, O.uses.len);
+    for (O.uses, expected_uses) |u, x| try expectEqualDeep(x, u);
+    for (O.nodes, 0..) |node, n| {
+        var used_by: usize = 0;
+        var uses: usize = 0;
+        for (O.uses, 0..) |u, ui| {
+            if (u.to == n) {
+                try expectEqual(ui, node.used_by[used_by]);
+                used_by += 1;
+            }
+            if (u.from == @as(Index, @intCast(n))) {
+                try expectEqual(ui, node.uses[uses]);
+                uses += 1;
+            }
+        }
+        try expectEqual(used_by, node.used_by.len);
+        try expectEqual(uses, node.uses.len);
+    }
+
+    // An operation has its mode as its author wrote it; a node of another kind has none.
+    inline for (M.definition.operations, 0..) |op, oi| {
+        try expectEqual(op.mode, O.nodes[O.nodeOf(.operation, oi)].mode.?);
+    }
+    for (O.nodes) |node| if (node.kind != .operation) try expectEqual(null, node.mode);
+}
+
+/// The uses of `M`, read from the machine as its author wrote it.
+fn expectedUses(comptime M: type, comptime O: type) []const O.Use {
+    @setEvalBranchQuota(100_000_000);
+    const d = M.definition;
+    var out: []const O.Use = &.{};
+    for (d.global) |a| out = out ++ writtenActionUses(M, O, null, a);
+    for (d.app) |a| out = out ++ writtenActionUses(M, O, null, a);
+    for (d.views, 0..) |v, vi| for (v.actions) |a| {
+        out = out ++ writtenActionUses(M, O, O.nodeOf(.view, vi), a);
+    };
+    for (d.operations, 0..) |op, oi| {
+        const from = O.nodeOf(.operation, oi);
+        out = out ++ usesNamed(M, O, .lists, from, null, .effect, op.effects) ++
+            usesNamed(M, O, .asks, from, null, .view, op.asks) ++
+            usesNamed(M, O, .starts, from, null, .task, op.starts) ++
+            usesNamed(M, O, .stops, from, null, .task, op.stops);
+    }
+    for (d.tasks, 0..) |task, ti| {
+        out = out ++ usesNamed(M, O, .runs, O.nodeOf(.task, ti), null, .operation, &.{task.op});
+    }
+    for (d.sources, 0..) |s, si| out = out ++ usesNamed(M, O, .starts, O.nodeOf(.source, si), null, .task, s.starts);
+    return out;
+}
+
+fn writtenActionUses(
+    comptime M: type,
+    comptime O: type,
+    comptime from: ?Index,
+    comptime a: uim.def.Action,
+) []const O.Use {
+    const action = @field(M.Action, @tagName(a.name));
+    return usesNamed(M, O, .starts, from, action, .task, a.starts) ++
+        usesNamed(M, O, .stops, from, action, .task, a.stops);
+}
+
+/// A use of `kind` of `from` for each of `names`, the names of nodes of `of`.
+fn usesNamed(
+    comptime M: type,
+    comptime O: type,
+    comptime kind: uim.outline.UseKind,
+    comptime from: ?Index,
+    comptime action: ?M.Action,
+    comptime of: Kind,
+    comptime names: []const uim.def.Name,
+) []const O.Use {
+    var out: []const O.Use = &.{};
+    for (names) |name| {
+        const to = O.nodeOf(of, @backingInt(@field(EnumOf(M, of), @tagName(name))));
+        out = out ++ .{O.Use{ .kind = kind, .from = from, .action = action, .to = to }};
+    }
+    return out;
 }
 
 /// The node `target` names itself, not through a target it holds.
@@ -270,8 +351,15 @@ const notes: uim.Machine = .{
             .{ .name = .@"sync.stop", .do = .cancelOf(.@"Op.Sync", .stay) },
             .{ .name = .save, .do = .to(.@"Op.Save"), .then = .to(.List) },
         } },
-        .{ .name = .List, .kind = .main, .actions = &.{.{ .name = .home, .do = .to(.Home) }} },
+        .{ .name = .List, .kind = .main, .actions = &.{
+            .{ .name = .home, .do = .to(.Home) },
+            .{ .name = .refresh, .do = .stay, .starts = &.{.Refresh} },
+        } },
         .{ .name = .Help, .kind = .dialog, .actions = &.{.{ .name = .done, .do = .back }} },
+        .{ .name = .Confirm, .kind = .dialog, .actions = &.{
+            .{ .name = .yes, .do = .answer },
+            .{ .name = .no, .do = .cancel },
+        } },
         .{
             .name = .Detail,
             .kind = .dialog,
@@ -286,11 +374,19 @@ const notes: uim.Machine = .{
         .{ .when = .shown, .do = .over(.List, .to(.Detail)) },
     }, .otherwise = .to(.List) }},
     .operations = &.{
-        .{ .name = .@"Op.Sync", .mode = .detached, .then = .stay, .cancellable = true, .effects = &.{.Work} },
-        .{ .name = .@"Op.Save", .then = .stay, .effects = &.{.Work}, .errors = &.{
+        .{
+            .name = .@"Op.Sync",
+            .mode = .detached,
+            .then = .stay,
+            .cancellable = true,
+            .effects = &.{.Work},
+            .asks = &.{.Confirm},
+            .starts = &.{.Refresh},
+        },
+        .{ .name = .@"Op.Save", .then = .stay, .effects = &.{.Work}, .stops = &.{.Refresh}, .errors = &.{
             .{ .name = .Denied, .do = .to(.Help) },
         } },
-        .{ .name = .@"Op.Load", .mode = .concurrent, .then = .stay, .effects = &.{.Work} },
+        .{ .name = .@"Op.Load", .mode = .concurrent, .then = .stay, .cancellable = true, .effects = &.{.Work} },
     },
     .effects = &.{.{ .name = .Work }},
     .tasks = &.{.{ .name = .Refresh, .op = .@"Op.Load" }},
@@ -400,4 +496,45 @@ test "an outline names each node, where each edge stands, where it leads and wha
     try expectEqual(0, nodeNamed(.effect, "Work").into.len);
     try expectEqual(0, nodeNamed(.task, "Refresh").into.len);
     try expectEqual(0, nodeNamed(.source, "Ticks").into.len);
+}
+
+/// The names of the nodes `node`'s uses of `kind` name, and the actions of those that have one.
+fn usedNames(node: uim.outline.Node, kind: uim.outline.UseKind, buffer: [][]const u8) []const []const u8 {
+    var len: usize = 0;
+    for (node.uses) |ui| {
+        const u = NotesOutline.uses[ui];
+        if (u.kind != kind) continue;
+        buffer[len] = NotesOutline.nodes[u.to].name;
+        len += 1;
+    }
+    return buffer[0..len];
+}
+
+test "an outline names the tasks, the operations, the effects and the dialogs that nodes use" {
+    var names: [4][]const u8 = undefined;
+
+    // An operation lists its effects, asks with its dialogs, starts and stops tasks, in its mode.
+    const sync = nodeNamed(.operation, "Op.Sync");
+    try expectEqual(uim.machine.Mode.detached, sync.mode.?);
+    try expectEqualDeep(&[_][]const u8{"Work"}, usedNames(sync, .lists, &names));
+    try expectEqualDeep(&[_][]const u8{"Confirm"}, usedNames(sync, .asks, &names));
+    try expectEqualDeep(&[_][]const u8{"Refresh"}, usedNames(sync, .starts, &names));
+    try expectEqualDeep(&[_][]const u8{"Refresh"}, usedNames(nodeNamed(.operation, "Op.Save"), .stops, &names));
+    try expectEqual(uim.machine.Mode.concurrent, nodeNamed(.operation, "Op.Load").mode.?);
+    try expectEqual(null, nodeNamed(.view, "Home").mode);
+
+    // A task runs its operation; an action and a source start it.
+    const refresh = nodeNamed(.task, "Refresh");
+    try expectEqualDeep(&[_][]const u8{"Op.Load"}, usedNames(refresh, .runs, &names));
+    try expectEqual(1, nodeNamed(.operation, "Op.Load").used_by.len);
+    try expectEqualDeep(&[_][]const u8{"Refresh"}, usedNames(nodeNamed(.source, "Ticks"), .starts, &names));
+    try expectEqualDeep(&[_][]const u8{"Refresh"}, usedNames(nodeNamed(.view, "List"), .starts, &names));
+    try expectEqual(4, refresh.used_by.len);
+    const by_list = NotesOutline.uses[refresh.used_by[0]];
+    try expectEqual(Notes.Action.refresh, by_list.action.?);
+    try expectEqualStrings("List", NotesOutline.nodes[by_list.from.?].name);
+
+    // The effect is listed by each operation, and the dialog asked with by one.
+    try expectEqual(3, nodeNamed(.effect, "Work").used_by.len);
+    try expectEqual(1, nodeNamed(.view, "Confirm").used_by.len);
 }

@@ -25,8 +25,12 @@ What it is:
   keeps what each led to: the ways the machine went, the windows with their stacks, the effects
   with their requests and outcomes, the runs of sources and the state, for a tool that shows a
   running app; and reaches the state of any message again.
-- **An outline** (`uim.Outline`) that lists a machine whole, its nodes by their names and its
-  targets as the edges between them, for a tool that shows it.
+- **An outline** (`uim.Outline`) that lists a machine whole, its nodes by their names, its
+  targets as the edges between them and the tasks, operations, effects and dialogs its nodes
+  use, for a tool that shows it.
+- **A page** (`uim.page`, `uim-page`) that writes a machine's outline as one HTML file at build
+  time, a section with an anchor for each node and its edges as links, with the doc comments of
+  its types, for a person who reads the machine.
 
 What it is not:
 
@@ -174,7 +178,11 @@ The API of each part is described at the top of its file and on its declarations
   returns a string, each in a language, an id
   for each reason of each condition, and `<prefix>_Secret`, by which a shell knows a secret field;
   each struct, field, enum, case and word with the doc comment of its source, which
-  `src/docs.zig` reads
+  `src/docs.zig` reads and `src/doc_files.zig` finds the files of, for it and `uim-page`
+- `src/page.zig`, `src/page_main.zig`: `uim-page`, which writes the page of a machine: its
+  outline as one HTML file with its style inline and no script, a section for each node with an
+  anchor of its kind and its name, the doc comments of the types it names, its edges and its uses
+  with what guards them, each a link to the nodes it leads to, and what leads to it
 - `src/sim.zig`: `Simulation(M)`, the simulator, and `World.of(&impl)` for what a project
   tells it: its executor, which answers effects, typed per effect, the data of the errors an
   executor fails with, the values a user could pick where they go, in the window of the place,
@@ -271,8 +279,10 @@ The API of each part is described at the top of its file and on its declarations
 - `src/outline.zig`: `Outline(M)`, a compiled machine listed at compile time, of names and
   indices alone: a node for each kind of window, view, route, operation, effect, task and
   source, an edge for each target of the tables, from the node of its place to the nodes it
-  leads to, with the condition or the error that guards it, and for each node the edges into
-  it and out of it
+  leads to, with the condition or the error that guards it, a use for each task an action, an
+  operation or a source starts or stops, the operation of each task, and each effect and dialog
+  of an operation, and for each node the edges and the uses into it and out of it, and an
+  operation's mode
 - `src/layers.zig`: `layers.Layering(Layer)`, which checks that a project's files keep to their
   layers: from their source, their imports, their IO and what they read of the process, with
   names followed across files, through constants of expressions and of nested containers, and
@@ -350,3 +360,11 @@ A machine that imports a module of the build's options names it there, and the p
 module of the machine imports the same one: a module of options is of no target, and the
 generator compiles it for the host.
 The header is written again whenever the machine or one of those modules changes.
+
+`addMachinePage` returns the page of the machine, one HTML file, from the same file and modules;
+uim's own `zig build shelf-page` writes the example's as `zig-out/doc/shelf.html`:
+
+```zig
+const page = @import("uim").addMachinePage(b, uim_dep, "machine.html", b.path("src/machine.zig"), &.{});
+b.getInstallStep().dependOn(&b.addInstallFileWithDir(page, .prefix, "doc/machine.html").step);
+```

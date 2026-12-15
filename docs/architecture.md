@@ -149,12 +149,27 @@ view, route, operation, effect, task and source, by its name, and an edge for ea
 tables (`machine.targetsOf`), from the node its place is of to the nodes it leads to, with what
 guards it: the condition of an action's `when` or of a case of a route, which holds, that of a
 view's `requires` or of a dialog the model opens, which fails, or the error of an error route.
-Each node lists the edges that lead to it and those whose place is of it. It holds names and
-indices alone and reads nothing at run time, so every tool reads one list of what the machine
-holds, in the machine's own words. What is no target is no edge: the tasks an action, an
-operation or a source starts, the operation a task runs, the effects an operation lists. A tool
-that shows a running app replays its log as it grows (`uim.Follow`, §5.2), and names each way the
-machine went by the node and the edge of the outline it went through.
+What is no target is a use: a task an action, an operation or a source starts or stops, the
+operation a task runs, an effect an operation lists and a dialog it asks with. Each node lists
+the edges and the uses that lead to it and those that are of it, and an operation its mode. It
+holds names and indices alone and reads nothing at run time, so every tool reads one list of what
+the machine holds, in the machine's own words. A tool that shows a running app replays its log as
+it grows (`uim.Follow`, §5.2), and names each way the machine went by the node and the edge of the
+outline it went through.
+
+**A machine's page is its outline, for a person to read.** `uim-page` (`src/page_main.zig`) is a
+second generator beside `uim-gen` (§6.5), built and run as it is: a project's build calls
+`addMachinePage` with the machine's file and the modules it imports, and gets one HTML file with
+its style inline and no script (`uim.page`). Each node is a section with an anchor of its kind
+and its name, `view-Shelf`, a byte of the name that an id or a link would need escaped written as
+`~` and its two hex digits. A section holds the doc comments of the types the node names, read as
+the header reads them (`uim.docs`): the params and the view model of a view, the params and the
+request of an operation, the request, the result and the progress of an effect, the params and
+the state of a kind of window, the request of a source. Then its edges and its uses, each with
+where it stands, what guards it and a link to the anchor of each node it leads to, and what leads
+to it, each a link to the node it is of and to the edge. A section of the machine holds what is
+of no one node: the start, the global and the app's actions, and the machine's error routes. It
+draws no graph of the machine, which at some hundreds of nodes no one reads.
 
 **Two words name more than one thing.** The docs and the API say which one by what stands
 beside the word:
@@ -656,11 +671,20 @@ window (`Runtime(M).One`).
   - What: The outline of a machine (§1) has a node for every value of each enum that names a
     kind of window, a view, a route, an operation, an effect, a task or a source, by its name,
     and an edge for every target, each once, from the node of its place to the nodes it leads
-    to, with its guard as the machine's `conditions` name it; each node lists the edges into it
-    and out of it
+    to, with its guard as the machine's `conditions` name it; a use for every task, operation,
+    effect and dialog a node or an action names beside its targets; each node lists the edges and
+    the uses into it and out of it, and an operation its mode
   - Uses: Each machine of the files of `test/` that hold machines alone, and a machine with a
     place of every kind, whose outline is checked by name
   - Zig: `src/outline.zig`, `test/outline_test.zig`
+- Page
+  - What: The page of a machine (§1) has an anchor for every node of its outline, once, and each
+    edge and each use, in the section of the node it is of, links to the anchors of the nodes it
+    leads to, whose sections link back to it; names are escaped, the types' doc comments are
+    there, and there is no script; uim's build writes the example's page
+  - Uses: The machine of two kinds of windows (`test/windows_machine.zig`), with the doc
+    comments of its file, and a machine whose names HTML must escape
+  - Zig: `src/page.zig`, `test/page_test.zig`; `zig build shelf-page`
 - A large machine
   - What: A machine of 200 effects, 64 operations, 60 views and 124 actions compiles, routes
     every effect, runs a call, writes, reads and replays its log, writes its header and lists
@@ -2245,7 +2269,8 @@ declared in, parsed with `std.zig.Ast` (`uim.docs`), and finds each comment by t
 root, with dots, then the declarations it is in, `types.Area.help` for `help` of `Area` in
 `types.zig` (`test/type_names_spike_test.zig` holds that naming). `*/`, `/*` and `??` in a
 comment are broken by a space. The files it read are dependencies of the step, so a change
-of a comment alone writes the header again; a type a function makes has no comment.
+of a comment alone writes the header again; a type a function makes has no comment. `uim-page`
+reads them the same way for the page of the machine (§1).
 `uim.header.write` writes the header without them, `writeDocumented` with them.
 The header declares the functions, the event structs, an id type for
 every kind of id, a struct for every type a value of the ABI uses, and typed `static inline`

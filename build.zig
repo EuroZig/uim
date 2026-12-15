@@ -47,7 +47,7 @@ pub fn build(b: *std.Build) void {
         "test/world_step_test.zig",            "test/ending_test.zig",             "test/open_with_test.zig",
         "test/on_edit_test.zig",               "test/over_test.zig",               "test/beside_test.zig",
         "test/open_as_test.zig",               "test/on_action_test.zig",          "test/outline_test.zig",
-        "test/follow_test.zig",
+        "test/follow_test.zig",                "test/page_test.zig",
     }) |path| {
         const tests = b.addTest(.{
             .root_module = b.createModule(.{
@@ -112,6 +112,12 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "uim", .module = uim }},
         }),
     });
+    // The page of the example's machine, written by `uim-page` as a project's build writes its own:
+    // `zig build shelf-page` installs it as `zig-out/doc/shelf.html`, and the tests write it.
+    const shelf_page = pageOf(b, b.path("src"), "shelf.html", b.path("examples/shelf/machine.zig"), &.{});
+    const shelf_page_install = b.addInstallFileWithDir(shelf_page, .prefix, "doc/shelf.html");
+    b.step("shelf-page", "Write the page of the example app's machine").dependOn(&shelf_page_install.step);
+    shelf_page.addStepDependencies(test_step);
     const shelf_run = b.addRunArtifact(shelf_exe);
     shelf_run.stdio = .inherit;
     b.step("shelf", "Run the example app of docs/getting-started.md in a terminal").dependOn(&shelf_run.step);
@@ -823,6 +829,24 @@ pub fn addMachineHeader(
     return headerOf(b, uim_dep.path("src"), name, machine_file, imports, prefix);
 }
 
+/// For the build script of a project that depends on this package: the page of the machine in
+/// `machine_file`, called `name`, one HTML file with its style inline and no script, which lists
+/// its outline (`uim.Outline`) with the doc comments of the types its nodes name. The file and
+/// `imports` are as `addMachineHeader` takes them, and the page is written again whenever the
+/// machine or one of them changes.
+///
+///     const page = @import("uim").addMachinePage(b, uim_dep, "machine.html", b.path("src/machine.zig"), imports);
+///     b.getInstallStep().dependOn(&b.addInstallFileWithDir(page, .prefix, "doc/machine.html").step);
+pub fn addMachinePage(
+    b: *std.Build,
+    uim_dep: *std.Build.Dependency,
+    name: []const u8,
+    machine_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import,
+) std.Build.LazyPath {
+    return pageOf(b, uim_dep.path("src"), name, machine_file, imports);
+}
+
 /// Builds `uim-gen` for the machine in `machine_file`, which imports `uim` and
 /// `imports`, and runs it. It runs at build time, so it is built for the host.
 fn headerOf(
@@ -833,6 +857,36 @@ fn headerOf(
     imports: []const std.Build.Module.Import,
     prefix: []const u8,
 ) std.Build.LazyPath {
+    const run = generatorRun(b, src, "uim-gen", "gen_main.zig", machine_file, imports);
+    run.addArg(b.fmt("--prefix={s}", .{prefix}));
+    return run.addOutputFileArg(name);
+}
+
+/// Builds `uim-page` for the machine in `machine_file`, which imports `uim` and `imports`, and runs
+/// it, with the name of the page without its extension as its title.
+fn pageOf(
+    b: *std.Build,
+    src: std.Build.LazyPath,
+    name: []const u8,
+    machine_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import,
+) std.Build.LazyPath {
+    const run = generatorRun(b, src, "uim-page", "page_main.zig", machine_file, imports);
+    run.addArg(b.fmt("--title={s}", .{std.fs.path.stem(name)}));
+    return run.addOutputFileArg(name);
+}
+
+/// The run of the generator `tool`, whose root is `root` in `src`, compiled with the machine in
+/// `machine_file` as the module `machine`, which imports `uim` and `imports`, and handed the
+/// folders the doc comments are read from. It runs at build time, so it is built for the host.
+fn generatorRun(
+    b: *std.Build,
+    src: std.Build.LazyPath,
+    tool: []const u8,
+    root: []const u8,
+    machine_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import,
+) *std.Build.Step.Run {
     const uim = b.createModule(.{ .root_source_file = src.path(b, "root.zig"), .target = b.graph.host });
     const uim_import: []const std.Build.Module.Import = &.{.{ .name = "uim", .module = uim }};
     const machine = b.createModule(.{
@@ -841,9 +895,9 @@ fn headerOf(
         .imports = std.mem.concat(b.allocator, std.Build.Module.Import, &.{ uim_import, imports }) catch @panic("OOM"),
     });
     const gen = b.addExecutable(.{
-        .name = "uim-gen",
+        .name = tool,
         .root_module = b.createModule(.{
-            .root_source_file = src.path(b, "gen_main.zig"),
+            .root_source_file = src.path(b, root),
             .target = b.graph.host,
             .imports = &.{
                 .{ .name = "uim", .module = uim },
@@ -852,11 +906,10 @@ fn headerOf(
         }),
     });
     const run = b.addRunArtifact(gen);
-    run.addArg(b.fmt("--prefix={s}", .{prefix}));
     // The doc comments, from the folder of the machine's root and from the library's own: the
-    // files read are dependencies, so a change of a comment alone writes the header again.
+    // files read are dependencies, so a change of a comment alone writes the output again.
     run.addDirectoryArg2(machine_file.dirname(), .{ .prefix = "--source=", .make_absolute = true });
     run.addDirectoryArg2(src, .{ .prefix = "--source=", .make_absolute = true });
-    _ = run.addDepFileOutputArg2("uim-gen.d", .{ .prefix = "--deps=" });
-    return run.addOutputFileArg(name);
+    _ = run.addDepFileOutputArg2(b.fmt("{s}.d", .{tool}), .{ .prefix = "--deps=" });
+    return run;
 }
