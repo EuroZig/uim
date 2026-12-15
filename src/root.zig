@@ -1,7 +1,8 @@
 //! UI machine library: a machine as its author writes it, what it is compiled
 //! into, and what runs that: the runtime, the host, the C ABI and the
-//! simulator (uim/docs/ui-machine-format.md), and the log that records the
-//! messages of a session and replays them. `header` writes the C header of
+//! simulator (uim/docs/ui-machine-format.md), the log that records the
+//! messages of a session and replays them, and the replay that follows a log
+//! as it grows. `header` writes the C header of
 //! a machine's ABI, which `uim-gen` is built around.
 
 pub const def = @import("def.zig");
@@ -18,6 +19,8 @@ pub const sim = @import("sim.zig");
 pub const message_log = @import("message_log.zig");
 /// A compiled machine listed whole, as nodes and edges, for a tool that shows it.
 pub const outline = @import("outline.zig");
+/// A log replayed as it grows, with what each message led to kept.
+pub const follow = @import("follow.zig");
 pub const host = @import("host.zig");
 pub const abi = @import("abi.zig");
 pub const header = @import("header.zig");
@@ -47,6 +50,9 @@ pub const Host = host.Host;
 pub const MessageLog = message_log.MessageLog;
 /// The outline of a compiled machine: its nodes by their names, and its targets as edges.
 pub const Outline = outline.Outline;
+/// The replay of a log that grows, a message at a time, with the ways, the windows, the effects,
+/// the runs and the state each led to.
+pub const Follow = follow.Follow;
 /// The values of the forms of a machine, as an app core holds them.
 pub const FormStore = form_store.FormStore;
 /// `result`, or the end of the process if memory ran out: how a hook of an
@@ -76,6 +82,7 @@ test {
     _ = sim.sessions;
     _ = message_log;
     _ = outline;
+    _ = follow;
     _ = host;
     _ = abi;
     _ = header;

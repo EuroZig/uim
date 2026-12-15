@@ -32,7 +32,8 @@
 //! each line of its core through the C ABI, with `record` (abi.zig).
 //!
 //! `Reader` reads the text of a log a line at a time; a text cut off in a
-//! line reads up to the last whole one. Its `replaying` hands each message
+//! line reads up to the last whole one, and `more` reads on in the text grown,
+//! as a log a shell writes is followed (follow.zig). Its `replaying` hands each message
 //! to a fresh runtime, in order, as the driver did, on a fresh app core
 //! made from the log's settings: it refuses a log of another machine before
 //! any message, compares the check of each message with what the message
@@ -548,6 +549,15 @@ pub fn MessageLog(comptime M: type) type {
                     },
                     .reopened = reopened,
                 };
+            }
+
+            /// Reads on in `text`, the text of the log grown: the same start, with more after
+            /// it, as a file a shell appends to is read again. The next message is the one after
+            /// the last read; a line that was cut off is read once it is whole. `text` must
+            /// outlive the reader, as the first did.
+            pub fn more(r: *Reader, text: []const u8) void {
+                std.debug.assert(text.len >= r.text.len);
+                r.text = text;
             }
 
             /// What follows the last whole line: the part of a line that was

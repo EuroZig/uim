@@ -21,6 +21,10 @@ What it is:
   through a host against a fake of the world, and holds the invariants after every event. It
   counts what of the machine a session reached, and what the app core states is sometimes so.
 - **A message log** (`uim.MessageLog`) that records a session and replays it on a fresh core.
+- **A follow** (`uim.Follow`) that replays a log as it grows, a message as its line is whole, and
+  keeps what each led to: the ways the machine went, the windows with their stacks, the effects
+  with their requests and outcomes, the runs of sources and the state, for a tool that shows a
+  running app; and reaches the state of any message again.
 - **An outline** (`uim.Outline`) that lists a machine whole, its nodes by their names and its
   targets as the edges between them, for a tool that shows it.
 

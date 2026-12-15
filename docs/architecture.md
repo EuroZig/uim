@@ -152,7 +152,9 @@ view's `requires` or of a dialog the model opens, which fails, or the error of a
 Each node lists the edges that lead to it and those whose place is of it. It holds names and
 indices alone and reads nothing at run time, so every tool reads one list of what the machine
 holds, in the machine's own words. What is no target is no edge: the tasks an action, an
-operation or a source starts, the operation a task runs, the effects an operation lists.
+operation or a source starts, the operation a task runs, the effects an operation lists. A tool
+that shows a running app replays its log as it grows (`uim.Follow`, §5.2), and names each way the
+machine went by the node and the edge of the outline it went through.
 
 **Two words name more than one thing.** The docs and the API say which one by what stands
 beside the word:
@@ -642,6 +644,14 @@ window (`Runtime(M).One`).
     holds of it, such as a secret
   - Uses: The simulator, a test and a host each drive a session, with a toy `App`
   - Zig: `src/message_log.zig`, `test/message_log_test.zig`, `test/secret_test.zig`
+- Following a log
+  - What: A log replayed as it grows keeps for each message the ways the session went, the
+    effects it handed out with the outcome each was handed later, the runs and the state it had;
+    a line that differs stops it, naming the part; the state of any message is reached again
+    (§5.2)
+  - Uses: Sessions of `busy` the simulator drives and one driven by hand, handed a few bytes at
+    a time, and a machine without operations or sources
+  - Zig: `src/follow.zig`, `test/follow_test.zig`, `test/busy.zig`
 - Outline
   - What: The outline of a machine (§1) has a node for every value of each enum that names a
     kind of window, a view, a route, an operation, an effect, a task or a source, by its name,
@@ -1807,7 +1817,9 @@ on, so a replay refuses a log of another machine and says where it takes another
   none, and `settings`, the session's, null for a log
   of another machine, whose settings this one may not read. `reader.next()` reads a message at
   a time, with its check. A text cut off in a line reads up to the last whole one, and
-  `reader.cutOff()` is what follows it. A line with a member it doesn't know is refused, and so
+  `reader.cutOff()` is what follows it; `reader.more(text)` reads on in the text grown, the same
+  start with more after it, as a file a shell appends to is read again, and a line that was cut
+  off is read once it is whole. A line with a member it doesn't know is refused, and so
   is one without a member it needs: a result or a progress report without its step. A line of a
   refused message without its window reads as one with null, whose edit counts in the window
   in front.
@@ -1831,6 +1843,28 @@ on, so a replay refuses a log of another machine and says where it takes another
   `reader.replay(rt)` replays the rest at once and returns the
   last message it replayed. A `failed` event holds a `Runtime(M).Failed`, beside the
   `Runtime(M).Rejected` of a `rejected` one.
+- **Following a log as it grows.** `uim.Follow(M)` (`src/follow.zig`) replays a log a running
+  app writes, for a tool that shows the app beside it: `follow.more(text)` is handed the text
+  each time it grew, and replays each whole line not yet replayed; a line still being written
+  waits for the next. Once the first line is whole it makes its runtime with the function the
+  project hands it, `Follow(M).Maker`, which makes the app core from the log's settings, as a
+  replay does, and sets its own probe and recorder on it. Each message is kept as a `Step`: the
+  message, as JSON, its kind and its window; the ways the probe told (`Runtime(M).Way`), each
+  with the node of the machine's outline it is at and, for a case of a route, its `otherwise`
+  and an error route, the edge it took (`uim.Outline`); the windows after it, with their stacks
+  and their live states; the effects it handed out, each with its call's id, its step and its
+  request; the runs of sources it turned on and off; the live state after it; and the part
+  whose check differs, if one does. A result, a failure or a progress report is put beside the
+  effect it reports on, by the call's id and the step: the effect holds its outcome and the
+  message of each report, and the step of the report names the effect. A value is kept as the
+  log writes it (`message_log.writeValue`) and a name as the machine's enum, so a step outlives
+  the message. A replay that differs stops at its message, `follow.differed` naming it and the
+  part, and so does a line that is no line of a log, `follow.unread`; the reader names the build
+  that recorded the log. A log of another machine is refused before any message, with
+  `error.OtherMachine`. `follow.at(k)` replays the log up to the message `k` on a second runtime
+  the maker makes, which it keeps for the next `at` that is not before it, for the state as it
+  was then. A follow keeps every step: a session of many messages costs it memory in
+  proportion.
 - **Checked.** `test/message_log_test.zig` records sessions the simulator drives through a host
   with every kind of message, the session passing what its runtime tells it on to the log the
   core had as its recorder, reads each log back and replays it on a fresh core, every check holding,
@@ -1857,7 +1891,13 @@ on, so a replay refuses a log of another machine and says where it takes another
   round through its log with no violation; with the core that words by the length, it ends at
   the first round that typed the password, with a violation that holds the line of the edit,
   which holds `"•"`, that its round's turns run again to and its history replays to, and an
-  exploration that replays no round finds nothing.
+  exploration that replays no round finds nothing. `test/follow_test.zig` follows logs the
+  simulator records, handed a few bytes at a time, and each step holds the effects the session
+  handed out at that message with the outcome it was handed later, the runs and the state it
+  had, and a way of a step of each call that asked for an effect; a session driven by hand with
+  a probe set has the same ways at each message, those of the routes of errors at their edges.
+  A log whose check differs at a message stops there, naming the part, and `at(k)` reaches the
+  state and the windows of each message, back and forth.
 
 ## 6. Threads, the core actor and the C ABI
 

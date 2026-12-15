@@ -33,6 +33,8 @@ const Layer = enum {
     crash,
     /// The log that records the messages of a session and replays them.
     message_log,
+    /// The replay of a log that grows, with what each message led to kept.
+    follow,
     host,
     /// The functions a shell calls, around the host.
     c_abi,
@@ -75,6 +77,7 @@ const files = [_]check.File{
     file("kept.zig", .crash),
     file("guard.zig", .crash),
     file("message_log.zig", .message_log),
+    file("follow.zig", .follow),
     file("host.zig", .host),
     file("abi.zig", .c_abi),
     file("header.zig", .header),
@@ -97,13 +100,14 @@ const rules: std.enums.EnumFieldStruct(Layer, check.Rules, null) = .{
     },
     .crash = .{ .imports = &.{.assertions}, .io = .any },
     .message_log = .{ .imports = &.{ .machine, .runtime }, .io = .none },
+    .follow = .{ .imports = &.{ .machine, .runtime, .message_log }, .io = .none },
     .host = .{ .imports = &.{ .assertions, .machine, .runtime }, .io = .threads },
     .c_abi = .{ .imports = &.{ .machine, .c_layout, .runtime, .message_log, .host }, .io = .threads },
     .header = .{ .imports = &.{ .assertions, .machine, .c_layout, .runtime, .c_abi, .header }, .io = .none },
     .library = .{
         .imports = &.{
             .program, .assertions, .machine, .c_layout, .runtime, .simulator, .crash, .message_log,
-            .host,    .c_abi,      .header,  .testing,
+            .follow,  .host,       .c_abi,   .header,   .testing,
         },
         .io = .none,
     },
@@ -193,6 +197,7 @@ test "the types of each layer hold no IO it may not do" {
     try check.expectTypes(rules.runtime, &.{uim.runtime});
     try check.expectTypes(rules.simulator, &.{uim.sim});
     try check.expectTypes(rules.message_log, &.{uim.message_log});
+    try check.expectTypes(rules.follow, &.{uim.follow});
     try check.expectTypes(rules.host, &.{uim.host});
     try check.expectTypes(rules.c_abi, &.{uim.abi});
     try check.expectTypes(rules.header, &.{ uim.header, uim.docs });
