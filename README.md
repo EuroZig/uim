@@ -313,6 +313,10 @@ The API of each part is described at the top of its file and on its declarations
   holds a long list, alone and under a menu: the hooks, the runtime around them, the C ABI's
   conversion and a log's check
 
+## License
+
+uim is open source under the [MIT license](LICENSE).
+
 ## Build
 
 ```bash
