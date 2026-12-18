@@ -1454,39 +1454,60 @@ pub fn Compiled(comptime d: def.Machine) type {
             /// `owner` says, as `when` reads it: it holds, or it doesn't, with
             /// the reason of a condition that names its reasons where it can
             /// hold.
+            ///
+            /// It only dispatches: the conditions of each view's own actions are
+            /// a function of their own, `viewVerdict`, and so are those of each
+            /// global action, `globalVerdict`, called and never inlined, so that
+            /// the optimiser takes each as a function of its own size rather than
+            /// one function that holds every condition of the machine.
             pub fn verdict(owner: Owner, action: usize, cx: anytype) Verdict {
                 @setEvalBranchQuota(quota);
                 switch (owner) {
                     .view => |v| switch (v) {
-                        inline else => |view| {
-                            const dv = comptime d.views[@backingInt(view)];
-                            inline for (dv.actions, 0..) |a, ai| if (a.when) |name| {
-                                if (ai == action) return holds(name, .own, view, actionNamed(a.name), .{
-                                    .state = cx.state,
-                                    .params = paramsOf(@tagName(dv.name), cx.params),
-                                    .@"error" = cx.@"error",
-                                    .answers = cx.answers,
-                                    .window = cx.window,
-                                    .given = givenOf(cx),
-                                });
-                            };
-                        },
+                        inline else => |view| return @call(.never_inline, viewVerdict, .{ view, action, cx }),
                     },
-                    .global => inline for (d.global, 0..) |a, ai| if (a.when) |name| {
-                        if (ai == action) switch (cx.view.?) {
-                            inline else => |top| return holds(name, .global, top, actionNamed(a.name), .{
-                                .state = cx.state,
-                                .params = paramsOf(@tagName(top), cx.params),
-                                .all = cx.params,
-                                .answers = cx.answers,
-                                .window = cx.window,
-                                .given = givenOf(cx),
-                            }),
-                        };
+                    .global => inline for (d.global, 0..) |a, ai| if (a.when != null) {
+                        if (ai == action) return @call(.never_inline, globalVerdict, .{ ai, cx });
                     },
                     .app => return appVerdict(action, cx),
                 }
                 return .yes;
+            }
+
+            /// What the `when` of the action at `action` among the actions of
+            /// `view` says, read with the params and the error of `view`.
+            fn viewVerdict(comptime view: View, action: usize, cx: anytype) Verdict {
+                @setEvalBranchQuota(quota);
+                const dv = comptime d.views[@backingInt(view)];
+                inline for (dv.actions, 0..) |a, ai| if (a.when) |name| {
+                    if (ai == action) return holds(name, .own, view, actionNamed(a.name), .{
+                        .state = cx.state,
+                        .params = paramsOf(@tagName(dv.name), cx.params),
+                        .@"error" = cx.@"error",
+                        .answers = cx.answers,
+                        .window = cx.window,
+                        .given = givenOf(cx),
+                    });
+                };
+                return .yes;
+            }
+
+            /// What the `when` of the global action at `ai`, which has one,
+            /// says in the top view, `cx.view`, read with the params of the
+            /// top view and those of every view, `cx.params`.
+            fn globalVerdict(comptime ai: usize, cx: anytype) Verdict {
+                @setEvalBranchQuota(quota);
+                const a = comptime d.global[ai];
+                switch (cx.view.?) {
+                    inline else => |top| return holds(a.when.?, .global, top, actionNamed(a.name), .{
+                        .state = cx.state,
+                        .params = paramsOf(@tagName(top), cx.params),
+                        .all = cx.params,
+                        .answers = cx.answers,
+                        .window = cx.window,
+                        .given = givenOf(cx),
+                    }),
+                }
             }
 
             /// What the `when` of the app's action at `action` says, from
