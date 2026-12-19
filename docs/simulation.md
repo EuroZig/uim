@@ -470,7 +470,8 @@ where the two part and says so.
 `S.shrinkHosted(gpa, &maker, &violation, .{})` makes a violation's history shorter: it replays
 the whole a few times to see how often the violation comes again, then leaves out a round's
 turns and runs of messages while the same invariant still fails, each replay handing out the ids
-of calls, runs and windows anew, and returns the shortest
+of calls, runs and windows anew and leaving out what names one no message left made, and
+returns the shortest
 history it found (`Shrunk`), which replays to it and `S.writeKept` writes as a kept history.
 
 **A relation that doesn't hold** is a violation as any invariant is, at the check after the

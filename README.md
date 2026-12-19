@@ -246,7 +246,8 @@ The API of each part is described at the top of its file and on its declarations
   replays (`shrinkHosted`): after measuring how often a replay of the whole comes to it again, it
   leaves out a round's turns, a script's round's too, and then runs of messages while the same
   invariant still fails, handing out the ids of calls, runs and windows anew, so a call left out
-  shifts none that a later message names. A way of a route has a point where some
+  shifts none that a later message names, and what the world did for a call or a run no message
+  left made goes with them. A way of a route has a point where some
   place takes it, tried at compile time, and a maker names the points no round can reach, which
   an exploration takes as settled and holds against every round. A session that kept every
   invariant is replayed through its message log on a fresh core of its maker, and the first

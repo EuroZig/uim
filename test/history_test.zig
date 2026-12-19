@@ -396,6 +396,60 @@ test "a shorter history names each call by the id its replay hands out" {
     try expect(S.sameInvariant(found.problem, again.problem));
 }
 
+/// The first entry of `history` that names a call, a run or a window by 0, which names none.
+fn namingNone(history: []const S.HistoryEntry) ?usize {
+    for (history, 0..) |entry, i| {
+        const id: ?u64 = switch (entry) {
+            .message => |message| switch (message.input) {
+                .send => |x| x.window,
+                .edit => |x| x.window,
+                .resolve => |x| x.id,
+                .progress => |x| x.id,
+                .cancel => |x| x,
+                .start_task => |x| x.window,
+                .post => |x| x.run,
+                .post_task => |x| x.run,
+                .end_run => |x| x.run,
+                .refuse => |x| x.window,
+                .start, .notify, .refresh => null,
+            },
+            .execute => |x| x.id,
+            .fail => |x| x.id,
+            .cancel => |x| x.id,
+            .post => |x| x.run,
+            .start, .calls, .change, .check => null,
+        };
+        if (id == 0) return i;
+    }
+    return null;
+}
+
+test "a shorter history leaves out what the world did for a call no message of it made" {
+    if (!Scheduled.supported) return error.SkipZigTest;
+    // The world counts the puts it executes, and the fault is in the third: a put's message left
+    // out alone, with the world's execution of its call kept, would still count, though no
+    // message of the shorter history made the call. Where its message goes, so does all the
+    // world did for its call, and the history is one a session can take.
+    var shrunk_any = false;
+    for (1..17) |seed| {
+        const course = try S.courseScheduledWith(gpa, &planted, seed, 400, .{});
+        const found = course.violation() orelse continue;
+        defer found.deinit();
+        const shrunk = try S.shrinkHosted(gpa, &planted, &found, .{}) orelse return error.TestExpectedShorter;
+        defer shrunk.deinit();
+        shrunk_any = true;
+        if (namingNone(shrunk.violation.history)) |at| {
+            std.debug.print("seed {d}, entry {d} names none: {f}\n", .{ seed, at + 1, shrunk.violation });
+            return error.TestUnexpectedNone;
+        }
+        const again = try S.replayHosted(gpa, &planted, shrunk.violation.history) orelse
+            return error.TestExpectedViolation;
+        defer again.deinit();
+        try expect(S.sameInvariant(found.problem, again.problem));
+    }
+    try expect(shrunk_any);
+}
+
 /// The planted fault, and a script that puts once, which an exploration runs first.
 const PutFirst = struct {
     pub const scripts = [_]S.Script{.{

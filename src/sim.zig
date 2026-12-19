@@ -9843,8 +9843,6 @@ pub fn Simulation(comptime M: type) type {
                 .hides = how.hides,
                 .builds = how.builds,
             };
-            // The violation holds the entries as the replay sent them, with the ids it handed out.
-            const recorded = if (renumber) |n| n.out else history;
             defer again.pictures.deinit();
             // The messages of the history are recorded as a log, which the replay is replayed
             // through once it kept every invariant, as the session was (`Options.replay_log`).
@@ -9858,7 +9856,12 @@ pub fn Simulation(comptime M: type) type {
                 named.kind.replay_hosted.at = n;
                 again.at = n;
                 again.run(entry) catch |e| switch (e) {
-                    error.Violation => return try HostedViolation.of(gpa, again.seed, sim.problem, recorded[0..n]),
+                    error.Violation => {
+                        // The entries as the replay sent them, with the ids it handed out, but
+                        // those it left out.
+                        const recorded = if (renumber) |r| r.kept(n) else history[0..n];
+                        return try HostedViolation.of(gpa, again.seed, sim.problem, recorded);
+                    },
                     else => |other| return other,
                 };
             }
@@ -9866,6 +9869,7 @@ pub fn Simulation(comptime M: type) type {
             var arena: ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const problem = try logged.replay(gpa, arena.allocator(), maker) orelse return null;
+            const recorded = if (renumber) |r| r.kept(history.len) else history;
             return try HostedViolation.of(gpa, again.seed, problem, recorded);
         }
 
@@ -9941,7 +9945,8 @@ pub fn Simulation(comptime M: type) type {
         /// invariant, and the history ends where it does; a single message also alone, its hooks
         /// kept, and where one went, the runs from the longest again. A replay without them
         /// hands out the ids of the calls, the runs and the windows anew, and an entry that
-        /// names one names the one the same message made (`Renumber`). What it returns has the
+        /// names one names the one the same message made, or goes with the messages left out
+        /// where none of the rest made it (`Renumber`). What it returns has the
         /// check of what each of its messages leads to there, and replays to the same invariant
         /// with the checks held. `violation` stays the caller's.
         pub fn shrinkHosted(
@@ -10122,13 +10127,17 @@ pub fn Simulation(comptime M: type) type {
             @memset(now, null);
             const out = try gpa.alloc(HistoryEntry, history.len);
             defer gpa.free(out);
-            var renumber: Renumber = .{ .before = before, .now = now, .out = out };
+            const left = try gpa.alloc(bool, history.len);
+            defer gpa.free(left);
+            @memset(left, false);
+            var renumber: Renumber = .{ .before = before, .now = now, .out = out, .left = left };
             var reached: PointSet = .{};
             const how: How = .{ .checks = .ignored, .renumber = &renumber };
             const found = try replayOn(gpa, maker, history, &reached, how) orelse {
                 gpa.free(now);
                 return null;
             };
+            renumber.madeKept();
             return .{ .violation = found, .made = now };
         }
 
@@ -10172,8 +10181,10 @@ pub fn Simulation(comptime M: type) type {
         /// some entries were left out of names those its messages made by the ids the session
         /// handed out, and a message left out shifts every id made after it. Each id the history
         /// names is that of the one the same message made at the same place among those it made,
-        /// as the replay hands it out; 0, which names none, where no message of the history made
-        /// it, or the message makes fewer now.
+        /// as the replay hands it out. An entry that names one no message of the history made, or
+        /// one more than its message makes now, is left out: an execution, a failure, a give-up
+        /// or a post of a call or a run no message made, or a message to it, is of no course a
+        /// session takes.
         const Renumber = struct {
             /// What each message of the history made where it was recorded, by its entry, null
             /// for a hook: null where the history is whole, and names the ids the replay hands out.
@@ -10182,7 +10193,10 @@ pub fn Simulation(comptime M: type) type {
             now: []?Made,
             /// The entries, each with the ids the replay hands out, as it replays them.
             out: []HistoryEntry,
+            /// By entry, whether the replay left it out.
+            left: []bool,
 
+            /// The id the replay hands out for `x`, 0 for none.
             fn id(n: *const Renumber, comptime field: []const u8, x: u64) u64 {
                 const before = n.before orelse return x;
                 for (before, n.now) |was, is| {
@@ -10196,36 +10210,64 @@ pub fn Simulation(comptime M: type) type {
                 return 0;
             }
 
-            fn window(n: *const Renumber, x: ?u64) ?u64 {
-                return if (x) |w| n.id("windows", w) else null;
+            /// Sets `x` to the id the replay hands out for it: false where it hands out none.
+            fn renamed(n: *const Renumber, comptime field: []const u8, x: *u64) bool {
+                x.* = n.id(field, x.*);
+                return x.* != 0;
             }
 
-            /// `given` with the ids the replay hands out.
-            fn entry(n: *const Renumber, given: HistoryEntry) HistoryEntry {
+            /// `renamed` of a window, where null names the app.
+            fn window(n: *const Renumber, x: *?u64) bool {
+                return if (x.*) |*w| n.renamed("windows", w) else true;
+            }
+
+            /// `given` with the ids the replay hands out, null where it names one the replay
+            /// hands out none for.
+            fn entry(n: *const Renumber, given: HistoryEntry) ?HistoryEntry {
                 var e = given;
-                switch (e) {
+                const named = switch (e) {
                     .message => |*message| switch (message.input) {
-                        .send => |*x| x.window = n.window(x.window),
-                        .edit => |*x| x.window = n.id("windows", x.window),
-                        .resolve => |*x| x.id = n.id("calls", x.id),
-                        .progress => |*x| x.id = n.id("calls", x.id),
-                        .cancel => |*x| x.* = n.id("calls", x.*),
-                        .start_task => |*x| x.window = n.window(x.window),
-                        .post => |*x| x.run = n.id("runs", x.run),
-                        .post_task => |*x| x.run = n.id("runs", x.run),
-                        .end_run => |*x| x.run = n.id("runs", x.run),
-                        .refuse => |*x| x.window = n.window(x.window),
-                        .start, .notify, .refresh => {},
+                        .send => |*x| n.window(&x.window),
+                        .edit => |*x| n.renamed("windows", &x.window),
+                        .resolve => |*x| n.renamed("calls", &x.id),
+                        .progress => |*x| n.renamed("calls", &x.id),
+                        .cancel => |*x| n.renamed("calls", x),
+                        .start_task => |*x| n.window(&x.window),
+                        .post => |*x| n.renamed("runs", &x.run),
+                        .post_task => |*x| n.renamed("runs", &x.run),
+                        .end_run => |*x| n.renamed("runs", &x.run),
+                        .refuse => |*x| n.window(&x.window),
+                        .start, .notify, .refresh => true,
                     },
-                    .execute => |*x| if (comptime has_effects) {
-                        x.id = n.id("calls", x.id);
-                    } else unreachable,
-                    .fail => |*x| x.id = n.id("calls", x.id),
-                    .cancel => |*x| x.id = n.id("calls", x.id),
-                    .post => |*x| x.run = n.id("runs", x.run),
-                    .start, .calls, .change, .check => {},
-                }
-                return e;
+                    .execute => |*x| if (comptime has_effects) n.renamed("calls", &x.id) else unreachable,
+                    .fail => |*x| n.renamed("calls", &x.id),
+                    .cancel => |*x| n.renamed("calls", &x.id),
+                    .post => |*x| n.renamed("runs", &x.run),
+                    .start, .calls, .change, .check => true,
+                };
+                return if (named) e else null;
+            }
+
+            /// The entries of `out` up to `upto` the replay did not leave out, moved together to
+            /// its start.
+            fn kept(n: *Renumber, upto: usize) []const HistoryEntry {
+                var len: usize = 0;
+                for (n.out[0..upto], n.left[0..upto]) |e, left| if (!left) {
+                    n.out[len] = e;
+                    len += 1;
+                };
+                return n.out[0..len];
+            }
+
+            /// `now`, with the entries the replay did not leave out moved together to its start,
+            /// as `kept` moves them, and null after them.
+            fn madeKept(n: *Renumber) void {
+                var len: usize = 0;
+                for (n.now, n.left) |made, left| if (!left) {
+                    n.now[len] = made;
+                    len += 1;
+                };
+                @memset(n.now[len..], null);
             }
         };
 
@@ -10268,7 +10310,10 @@ pub fn Simulation(comptime M: type) type {
                 const world = sim.world;
                 _ = sim.scratch.reset(.retain_capacity);
                 const a = sim.scratch.allocator();
-                const entry = if (r.renumber) |n| n.entry(given) else given;
+                const entry = if (r.renumber) |n| n.entry(given) orelse {
+                    n.left[r.at - 1] = true;
+                    return;
+                } else given;
                 if (r.renumber) |n| n.out[r.at - 1] = entry;
                 const made_from: Ids = .of(rt);
                 defer if (r.renumber) |n| if (entry == .message) {

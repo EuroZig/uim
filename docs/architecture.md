@@ -1491,13 +1491,17 @@ not compile, and a test asks first and is skipped:
   message. It hands out the ids of the calls, the runs of sources and the windows anew, as the
   runtime does, one after the other: an entry that names one, a message or a hook of the world,
   names the one the same message made at the same place among those it made, which the replay
-  before learned of each message, and none, 0, where the message that made it was left out. So
-  a run that leaves out a call before a message that names a later call by its id goes too
-  (`test/history_test.zig`: a session of puts and peeks comes to its start, a put and its
-  result). The words of what the session sent, in a line of the history, keep the ids of the
-  session. Once
-  no run can go, it replays the result once more, writing the check of what each message leads
-  to and the revision it went at, so it replays with its checks held, and is written as a kept
+  before learned of each message. So a run that leaves out a call before a message that names a
+  later call by its id goes too (`test/history_test.zig`: a session of puts and peeks comes to
+  its start, a put and its result). An entry that names one no message left made, or one more
+  than its message makes now, is left out with the messages: the world's execution of a call
+  whose message went, its failure, its give-up, a post of its run, and a message to it, which
+  no session that sent the rest would hold. The history stays a course a session can take, and
+  names no call that is none (`test/history_test.zig`: no entry of a session of puts made
+  shorter names a call, a run or a window by 0). The words of what the session sent, in a line
+  of the history, keep the ids of the session. Once no run can go, it replays the result once
+  more, writing the check of what each message leads to and the revision it went at, so it
+  replays with its checks held, and is written as a kept
   history (`writeKept`). `Shrunk` holds it with how often the whole came to the invariant, how
   often each shorter one was tried and how many replays it took, at most `most`, 4000. A session
   of 34 messages that puts three times comes to 7: its start and the three puts with their
