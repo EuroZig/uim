@@ -1531,10 +1531,15 @@ not compile, and a test asks first and is skipped:
   its own, with schedulers, cores and worlds of its own, which `maker.make(a)` makes on its
   thread with the allocator `a` it is handed; a list of one runs on the caller's thread, and an
   empty one is refused (`error.NoSeeds`).
-  `maker` is a `*const`, or the exploration doesn't compile. Every seed allocates from `gpa`,
-  which `exploreScheduled` hands to the threads behind a lock of its own, so `gpa` needn't serve
-  threads. The tasks of a scheduler run on the thread that made it, and the host names its core
-  thread by a variable of the thread, so the sessions of several seeds share nothing but the
+  `maker` is a `*const`, or the exploration doesn't compile. A seed on a thread of its own
+  allocates from a `std.heap.SafeAllocator` of its own over `std.heap.smp_allocator`, which no
+  other seed waits for; `gpa` serves the caller's thread alone, and holds the result, which the
+  merge copies out of the seeds' memory, so `gpa` needn't serve threads. Once the seeds and the
+  merge ended, each seed's allocator counts what it did not free: a seed that leaked fails the
+  exploration with `error.SeedLeaked`, after a warning that names it, and explored alone it
+  allocates from `gpa`, whose own checks may say where. The tasks of a scheduler run on the
+  thread that made it, and the host names its core thread by a variable of the thread, so the
+  sessions of several seeds share nothing but the
   table of sessions (`src/sessions.zig`), which they enter by a compare and swap. A run takes
   the time of its slowest seed and the memory of all of them. The seed drives the choice of
   prefixes and every message after them, so the same seeds and budget give the same rounds,

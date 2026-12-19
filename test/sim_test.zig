@@ -1488,6 +1488,83 @@ test "a point the maker names as one no round can reach is not missed, and the e
     for (found.coverage.explorations) |e| try expect(e.rounds < 400);
 }
 
+/// An allocator that serves only the thread that made it, and counts the calls of other threads,
+/// which it refuses.
+const OneThread = struct {
+    parent: Allocator,
+    thread: std.Thread.Id,
+    strays: std.atomic.Value(usize) = .init(0),
+
+    fn init(parent: Allocator) OneThread {
+        return .{ .parent = parent, .thread = std.Thread.getCurrentId() };
+    }
+
+    fn allocator(o: *OneThread) Allocator {
+        return .{ .ptr = o, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn mine(p: *anyopaque) ?*OneThread {
+        const o: *OneThread = @ptrCast(@alignCast(p));
+        if (std.Thread.getCurrentId() == o.thread) return o;
+        _ = o.strays.fetchAdd(1, .monotonic);
+        return null;
+    }
+
+    fn alloc(p: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const o = mine(p) orelse return null;
+        return o.parent.rawAlloc(len, alignment, ret_addr);
+    }
+
+    fn resize(p: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+        const o = mine(p) orelse return false;
+        return o.parent.rawResize(memory, alignment, new_len, ret_addr);
+    }
+
+    fn remap(p: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+        const o = mine(p) orelse return null;
+        return o.parent.rawRemap(memory, alignment, new_len, ret_addr);
+    }
+
+    fn free(p: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const o = mine(p) orelse return;
+        o.parent.rawFree(memory, alignment, ret_addr);
+    }
+};
+
+test "the seeds of an exploration allocate from allocators of their own, and the result from the caller's" {
+    if (!sim.Scheduled.supported) return error.SkipZigTest;
+    const S = Ways.S;
+    var caller: OneThread = .init(gpa);
+    const mk: Ways.Naming(&.{.changed}) = .{};
+    const found = try S.exploreScheduled(caller.allocator(), io, &mk, &.{ 1, 2, 3 }, .{ .rounds = 60, .messages = 20 });
+    // The testing allocator, under the caller's, frees what the seeds found, and finds no leak.
+    defer found.deinit();
+    try expectEqual(0, caller.strays.load(.monotonic));
+    try expect(found.violation == null);
+    try expectEqual(3, found.coverage.explorations.len);
+}
+
+test "a seed of an exploration that leaks fails it, after the seeds and the merge ended" {
+    if (!sim.Scheduled.supported) return error.SkipZigTest;
+    const S = Ways.S;
+    // Each core it makes leaves a byte behind.
+    const Leaking = struct {
+        pub const never = [_]S.Point{.changed};
+
+        pub fn make(_: *const @This(), a: Allocator) !*Ways {
+            _ = try a.alloc(u8, 1);
+            return Ways.create(a);
+        }
+    };
+    const mk: Leaking = .{};
+    // The warning that names each seed.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    const found = S.exploreScheduled(gpa, io, &mk, &.{ 1, 2 }, .{ .rounds = 20, .messages = 10 });
+    try std.testing.expectError(error.SeedLeaked, found);
+}
+
 test "a round that reaches a point the maker names is a violation, which its turns and history run to again" {
     if (!sim.Scheduled.supported) return error.SkipZigTest;
     const S = Ways.S;

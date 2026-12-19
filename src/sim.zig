@@ -104,6 +104,7 @@
 //!     }
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const m = @import("machine.zig");
@@ -152,6 +153,13 @@ pub const InputError = error{
     ReplayEveryZero,
     /// An exploration was given no seed (`exploreScheduled`).
     NoSeeds,
+};
+
+/// What an exploration of several seeds found of their memory (`exploreScheduled`).
+pub const LeakError = error{
+    /// A seed on a thread of its own did not free all it allocated by the end of its exploration
+    /// and of the merge of what it found.
+    SeedLeaked,
 };
 
 const Err = Error || error{Violation};
@@ -8976,7 +8984,13 @@ pub fn Simulation(comptime M: type) type {
         /// again to the same violation, and holds the session's history, which `replayHosted`
         /// replays to it and `shrinkHosted` makes shorter. A seed of `seeds` runs on a thread of
         /// `io` of its own, each with its own schedulers, cores and worlds, and a list of one on
-        /// the caller's thread. Where `Scheduled.supported` is false
+        /// the caller's thread. A seed on a thread of its own allocates from a
+        /// `std.heap.SafeAllocator` of its own over `std.heap.smp_allocator`, so that no seed
+        /// waits for another's allocation, and `gpa` serves the caller's thread alone: it holds
+        /// the result, which the merge of the seeds copies into it. A seed that did not free all
+        /// it allocated fails the exploration with `error.SeedLeaked` (`LeakError`), after a
+        /// warning that names it; explored alone, it allocates from `gpa`, whose own checks may
+        /// say where. Where `Scheduled.supported` is false
         /// it does not compile. An empty `seeds`, a `budget.swarm.messages` of 0 and a
         /// `budget.replay_every` of 0 are refused with an `InputError` before any round runs.
         pub fn exploreScheduled(
@@ -8997,9 +9011,13 @@ pub fn Simulation(comptime M: type) type {
             if (budget.replay_every == 0) return error.ReplayEveryZero;
             if (seeds.len == 1) return exploreScheduledSeed(gpa, maker, seeds[0], budget);
 
-            var locked: Locked = .{ .parent = gpa, .io = io };
-            const shared = locked.allocator();
-            const Ended = @TypeOf(exploreScheduledSeed(shared, maker, 0, budget));
+            // Each seed allocates from an allocator of its own, which no other thread waits for,
+            // and which counts what the seed did not free once its exploration and the merge of
+            // what it found ended.
+            const own = try gpa.alloc(std.heap.SafeAllocator, seeds.len);
+            defer gpa.free(own);
+            for (own) |*a| a.* = .init(seed_backing, .{ .stack_trace_frames = 0 });
+            const Ended = @TypeOf(exploreScheduledSeed(gpa, maker, 0, budget));
             const futures = try gpa.alloc(std.Io.Future(Ended), seeds.len);
             defer gpa.free(futures);
             const ended = try gpa.alloc(Ended, seeds.len);
@@ -9010,14 +9028,34 @@ pub fn Simulation(comptime M: type) type {
                 }
             };
             var started: usize = 0;
-            const spawned = for (seeds, futures) |seed, *future| {
-                future.* = io.concurrent(Seed.run, .{ shared, maker, seed, budget }) catch |e| break e;
+            const spawned = for (seeds, futures, own) |seed, *future, *a| {
+                future.* = io.concurrent(Seed.run, .{ a.allocator(), maker, seed, budget }) catch |e| break e;
                 started += 1;
             } else {};
             for (futures[0..started], ended[0..started]) |*future, *e| e.* = future.await(io);
-            defer for (ended[0..started]) |e| if (e) |each| each.deinit() else |_| {};
+            const merged = mergeSeeds(gpa, maker, spawned, ended[0..started]);
+            for (ended[0..started]) |e| if (e) |each| each.deinit() else |_| {};
+            var leaked = false;
+            for (seeds[0..started], own[0..started]) |seed, *a| {
+                const leaks = a.deinitLog(false);
+                if (leaks == 0) continue;
+                leaked = true;
+                std.log.scoped(.uim).warn("seed {d} of the exploration leaked {d} allocations; " ++
+                    "explored alone, it allocates from the caller's allocator", .{ seed, leaks });
+            }
+            const explored = try merged;
+            if (leaked) {
+                explored.deinit();
+                return LeakError.SeedLeaked;
+            }
+            return explored;
+        }
+
+        /// The violation and the coverage of the seeds that ended, in `gpa`: the violation of the
+        /// first of them that found one.
+        fn mergeSeeds(gpa: Allocator, maker: anytype, spawned: anytype, ended: anytype) !ExploredScheduled {
             try spawned;
-            const explored = try gpa.alloc(ExploredScheduled, seeds.len);
+            const explored = try gpa.alloc(ExploredScheduled, ended.len);
             defer gpa.free(explored);
             for (ended, explored) |e, *each| each.* = try e;
 
@@ -10464,7 +10502,13 @@ pub fn Simulation(comptime M: type) type {
     };
 }
 
-/// An allocator behind a lock, which the threads of the seeds of an exploration share.
+/// What the allocator of each seed of an exploration on a thread of its own takes its blocks
+/// from (`exploreScheduled`): `smp_allocator`, which keeps what a thread freed for that thread,
+/// so that the seeds' threads neither wait for each other nor for the kernel's map of the
+/// process. It does not compile single-threaded, where `io` runs no seed on a thread of its own.
+const seed_backing = if (builtin.single_threaded) std.heap.page_allocator else std.heap.smp_allocator;
+
+/// An allocator behind a lock, which the threads of a session through a host share.
 const Locked = struct {
     parent: Allocator,
     io: std.Io,
