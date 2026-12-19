@@ -1397,6 +1397,8 @@ pub fn Runtime(comptime M: type) type {
                         action: M.Action,
                         payload: M.Payload,
                     ) void {
+                        // The payload type of every action is found in this one function.
+                        @setEvalBranchQuota(1_000_000);
                         switch (action) {
                             inline else => |a| self(p).onAction(a, window, view, M.payloadAs(a, payload)),
                         }
