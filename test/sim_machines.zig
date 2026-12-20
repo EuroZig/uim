@@ -61,8 +61,7 @@ pub const busy = struct {
     pub const machine: uim.Machine = .{
         .start = .to(.Home),
         .state = State,
-        .conditions = &.{.{ .name = .isOk, .reads = &.{.state(.ok)} }},
-        .holds = conditions,
+        .conditions = &.{.is(.isOk, .state(.ok))},
         .other_errors = &.{.Sometimes},
         .core_errors = &.{.@"Form.Invalid"},
         .errors = &.{.{ .name = .any, .do = .to(.Err) }},
@@ -141,12 +140,6 @@ pub const busy = struct {
     };
 
     pub const M = uim.Compiled(machine);
-
-    pub const conditions = struct {
-        pub fn isOk(ok: bool) bool {
-            return ok;
-        }
-    };
 
     /// The lines whose runs are on: two while `ok` holds, one while it doesn't.
     pub fn lines(ok: bool) []const At {

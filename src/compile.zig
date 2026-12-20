@@ -1864,8 +1864,8 @@ pub fn Compiled(comptime d: def.Machine) type {
                 return d.conditions[@backingInt(conditionOf(name))];
             }
 
-            fn function(comptime name: def.Name) @TypeOf(@field(condition_functions, @tagName(name))) {
-                return @field(condition_functions, @tagName(name));
+            fn function(comptime name: def.Name) def.FunctionOf(condition_functions, declOf(name)) {
+                return def.functionOf(condition_functions, declOf(name));
             }
 
             /// The type of the value of `r` at `place`, in `view` where it is known, for an

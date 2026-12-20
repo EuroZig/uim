@@ -3,7 +3,8 @@
 //! plain Zig types, and its conditions are a list, each with the variables it
 //! reads, whose functions a namespace it names declares (`holds`), or one it
 //! makes of the compiled machine (`holds_of`), for functions typed on the
-//! compiled machine's types. What a call keeps is a type too (`keeps`), or one
+//! compiled machine's types; a condition that is one `bool` it reads has
+//! none (`Condition.is`). What a call keeps is a type too (`keeps`), or one
 //! made of the compiled machine (`keeps_of`). `Compiled` (compile.zig) checks
 //! one and builds what the runtime runs.
 //!
@@ -64,7 +65,8 @@ pub const Machine = struct {
     /// The namespace of the functions of the conditions: the public function
     /// of a condition's name, which takes the variables the condition reads,
     /// in their order, and returns `bool`, or `Holds(why)` for a condition
-    /// that names its reasons. A machine gives this or `holds_of`, not both.
+    /// that names its reasons; none for a condition that is its variable
+    /// (`Condition.is`). A machine gives this or `holds_of`, not both.
     holds: type = struct {},
     /// The namespace of the functions of the conditions as a function of the
     /// compiled machine, which `Compiled` calls with itself: for functions
@@ -358,7 +360,35 @@ pub const Condition = struct {
     /// reason, which an action of the top view whose `when` names it is
     /// withheld for. Without it, the function returns `bool`.
     why: ?type = null,
+    /// The condition is its one variable, a `bool`: it holds where the
+    /// value is true, and has no function. `is` declares one.
+    is_variable: bool = false,
+
+    /// The condition `name` that is the variable `r`, a `bool`, and holds
+    /// where it is true: `.is(.signedIn, .state(.@"account.signedIn"))`.
+    pub fn is(comptime name: Name, comptime r: Read) Condition {
+        return .{ .name = name, .reads = &.{r}, .is_variable = true };
+    }
 };
+
+/// The function of a condition that is its variable (`Condition.is`).
+pub fn variableHolds(value: bool) bool {
+    return value;
+}
+
+/// The function of the condition `c` in the namespace `holds`, the
+/// machine's or what its `holds_of` gives: `variableHolds` for one that is
+/// its variable.
+pub fn functionOf(comptime holds: type, comptime c: Condition) FunctionOf(holds, c) {
+    if (c.is_variable) return variableHolds;
+    return @field(holds, @tagName(c.name));
+}
+
+/// The type of `functionOf(holds, c)`.
+pub fn FunctionOf(comptime holds: type, comptime c: Condition) type {
+    if (c.is_variable) return @TypeOf(variableHolds);
+    return @TypeOf(@field(holds, @tagName(c.name)));
+}
 
 /// What the function of a condition that names its reasons returns: it
 /// holds, `.yes`, or it doesn't, `.no` with the reason, a value of `Why`.

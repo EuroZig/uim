@@ -306,6 +306,60 @@ test "a condition's function takes the variables it reads, each of its type" {
     try expectFine(withCondition(with_file, reads_id, functions));
 }
 
+test "a condition that is its variable reads one bool, names no reasons and has no function" {
+    const Condition = uim.def.Condition;
+    const go: Action = comptime .{ .name = .go, .do = .stay, .when = .ok };
+    const base = comptime machineOf(&.{home(&.{go})}, &.{});
+    try expectFine(withCondition(base, .is(.ok, .state(.ok)), struct {}));
+    try expectProblem(
+        withCondition(base, .is(.ok, .state(.ok)), functions),
+        "conditions.ok: it is its variable, but holds has a function \"ok\" too; it has none",
+    );
+    try expectProblem(
+        withCondition(base, .is(.ok, .view), struct {}),
+        "conditions.ok: it is the view, which is no bool: a condition that is its variable reads one of the " ++
+            "state, of a window's, a param or a projection",
+    );
+    comptime var two = Condition.is(.ok, .state(.ok));
+    two.reads = comptime &.{ .state(.ok), .state(.ok) };
+    try expectProblem(
+        withCondition(base, two, struct {}),
+        "conditions.ok: it is its variable, so it reads one, not 2; a condition of more has a function",
+    );
+    comptime var why = Condition.is(.ok, .state(.ok));
+    why.why = enum { missing };
+    try expectProblem(withCondition(base, why, struct {}), std.fmt.comptimePrint(
+        "conditions.ok: it is its variable, so it names no reasons, not {s}; " ++
+            "a condition that says why has a function",
+        .{@typeName(why.why.?)},
+    ));
+    const reveal: Action = comptime .{ .name = .reveal, .do = .back, .when = .path };
+    const file: View = comptime .{ .name = .Item, .kind = .dialog, .params = Id, .actions = &.{ close, reveal } };
+    const open: Action = comptime .{ .name = .open, .do = .to(.Item), .payload = Id };
+    try expectProblem(
+        withCondition(machineOf(&.{ home(&.{open}), file }, &.{}), .is(.path, .param(.id)), struct {}),
+        "conditions.path: it is the param id, a []const u8, not a bool",
+    );
+    // A window's value is a bool in each kind the condition stands in.
+    comptime var shelf = windowed(&.{}, &.{});
+    shelf.conditions = comptime &.{ .is(.ok, .state(.ok)), .is(.clean, .window(.dirty)) };
+    shelf.holds = struct {};
+    try expectFine(shelf);
+    shelf.views = comptime &.{
+        .{ .name = .Home, .kind = .main, .global = true },
+        .{
+            .name = .Shelf,
+            .kind = .main,
+            .global = true,
+            .actions = &.{.{ .name = .tidy, .do = .stay, .when = .clean }},
+        },
+    };
+    try expectProblem(
+        shelf,
+        "views.Shelf.actions.tidy: the condition \"clean\" is the window's dirty, a u8, not a bool",
+    );
+}
+
 /// A route whose condition takes the view as a `View`, where it may be null.
 const RoutedView = struct {
     const machine: Machine = .{

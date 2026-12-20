@@ -88,7 +88,7 @@ pub const M = uim.Compiled(machine);
 - `conditions` (optional): The conditions the machine names, each with the variables it reads,
   and the reasons it fails for where it names them (section 6)
 - `holds` (optional): The namespace of the conditions' functions, one per condition, under its
-  name (section 6)
+  name, but for a condition that is one `bool` it reads (section 6)
 - `holds_of` (optional): The namespace of the conditions' functions as a function of the compiled
   machine, `fn (comptime M: type) type`, which `uim.Compiled` calls with itself: for functions
   typed on `M.View`, `M.Payload` or `M.ErrorInfo` in a file that imports no machine. A machine
@@ -156,7 +156,8 @@ have, a value of the wrong type and a missing required field are compile errors.
   that isn't defined is a compile error where it is used.
 - **Types** are named as Zig types: `.payload = NoteId` (section 1.2).
 - **Conditions** are declared in `conditions` with what they read, each a function of `holds`
-  or of what `holds_of` gives, and named where they are used: `.when = .isOpen` (section 6).
+  or of what `holds_of` gives, or one `bool` it is, and named where they are used:
+  `.when = .isOpen` (section 6).
 - **What names the compiled machine** is a function of it: `holds_of` and an operation's
   `keeps_of` take `M`, so the file that holds the functions or the type takes the machine as a
   parameter and imports none, and the machine's file imports it without a loop.
@@ -1512,18 +1513,14 @@ returns `bool`, or `uim.Holds(Why)` for one that names its reasons (below):
 
 ```zig
 .conditions = &.{
-    .{ .name = .signedIn, .reads = &.{.state(.@"account.signedIn")} },
+    .is(.signedIn, .state(.@"account.signedIn")),
     .{ .name = .canSync, .reads = &.{ .state(.@"account.signedIn"), .state(.@"sync.status") } },
     .{ .name = .notInTrash, .reads = &.{.view} },
-    .{ .name = .noteIsPinned, .reads = &.{.param(.pinned)} },
+    .is(.noteIsPinned, .param(.pinned)),
 },
 .holds = conditions,
 
 pub const conditions = struct {
-    pub fn signedIn(value: bool) bool {
-        return value;
-    }
-
     pub fn canSync(signed: bool, status: SyncStatus) bool {
         return signed and status != .busy;
     }
@@ -1531,12 +1528,15 @@ pub const conditions = struct {
     pub fn notInTrash(view: View) bool {
         return view != .TrashView;
     }
-
-    pub fn noteIsPinned(pinned: bool) bool {
-        return pinned;
-    }
 };
 ```
+
+**A condition that is one `bool`** is declared with `.is(name, variable)`: it holds where the
+value of the variable is true, and has no function. Its variable is a `bool` of the live state,
+of a window's state, a param or a projection, and its condition names no reasons. It reads that
+one variable as a function that takes a `bool` would: a param or a projection that may be null
+doesn't hold where it is null. `.is` sets the declaration's `reads` to the variable, and its
+`is_variable`; the rest of the machine reads it as any condition.
 
 The variables:
 
@@ -1632,8 +1632,9 @@ gives one of `holds` and `holds_of`.
 - A route's condition reads the payload as the union `Payload`, since a route is reached from
   actions of different payload types; it switches on the type. A case is named as its type
   without its namespace, or with it where another payload type has the same name.
-- A condition is declared once. One that `holds` (or `holds_of`) has no function for, a machine
-  that gives both, a function that returns
+- A condition is declared once. One that `holds` (or `holds_of`) has no function for, one that
+  is a `bool` it reads and has one, or reads another number of variables, a variable of another
+  type or names its reasons, a machine that gives both, a function that returns
   something else than `bool` or takes another number of parameters or a parameter of another
   type, a path the state doesn't have, a param no view, operation or payload declares, a
   projection the machine doesn't declare, and a condition that reads what its place doesn't
@@ -2132,7 +2133,9 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
 - A condition is declared twice; `holds` (or what `holds_of` gives, `holds_of(M)` in the
   message) has no function of its name, or one that returns
   something else than `bool`; its function takes another number of parameters than the
-  variables it reads, or a parameter of another type than its variable or `?` of it; it reads a
+  variables it reads, or a parameter of another type than its variable or `?` of it; one that
+  is a `bool` it reads (`.is`) has a function, reads no `bool` or names its reasons, such as
+  `conditions.path: it is the param id, a []const u8, not a bool`; it reads a
   path the state doesn't have, a param no view, operation or payload declares, or a projection
   the machine doesn't declare (section 6), such as `conditions.idle: it reads the state
   sync.status, a Status, but its function takes a bool there`.

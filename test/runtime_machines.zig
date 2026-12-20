@@ -175,7 +175,7 @@ pub const actions = struct {
         .start = .to(.Home),
         .state = State,
         .conditions = &.{
-            .{ .name = .ok, .reads = &.{.state(.ok)} },
+            .is(.ok, .state(.ok)),
             .{ .name = .notViewIsHome, .reads = &.{.view} },
             .{ .name = .hasParamsXInModeX, .reads = &.{.params} },
             .{ .name = .payloadNAbove10, .reads = &.{.payload} },
@@ -264,10 +264,6 @@ pub const actions = struct {
     pub const M = uim.Compiled(machine);
 
     pub const conditions = struct {
-        pub fn ok(value: bool) bool {
-            return value;
-        }
-
         pub fn notViewIsHome(view: M.View) bool {
             return !(view == .Home);
         }

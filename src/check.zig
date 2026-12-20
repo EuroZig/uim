@@ -356,8 +356,9 @@ fn Checker(comptime compiled: Types) type {
         /// The machine gives `holds` or `holds_of`, not both; each condition is
         /// declared once, its function is in that namespace, returns `bool`
         /// and takes a parameter per variable it reads, of the variable's type
-        /// or `?` of it, and each variable is one the machine has. What depends
-        /// on where it stands is checked there (`condition`).
+        /// or `?` of it, and each variable is one the machine has; one that is
+        /// its variable has none (`isVariable`). What depends on where it
+        /// stands is checked there (`condition`).
         fn declarations(comptime c: Self) ?[]const u8 {
             const d = c.d;
             if (d.holds_of != null and d.holds != no_holds)
@@ -370,6 +371,10 @@ fn Checker(comptime compiled: Types) type {
                 const at = "conditions." ++ name;
                 if (contains(names, name)) return say(at, "the name is already defined", .{});
                 names = names ++ .{name};
+                if (cond.is_variable) {
+                    if (c.isVariable(at, cond)) |p| return p;
+                    continue;
+                }
                 if (!@hasDecl(compiled.holds, name)) return say(at, "{s} has no function \"{s}\"", .{ field, name });
                 const F = @TypeOf(@field(compiled.holds, name));
                 const info = switch (@typeInfo(F)) {
@@ -394,10 +399,43 @@ fn Checker(comptime compiled: Types) type {
                     .{ cond.reads.len, plural(cond.reads.len), info.param_types.len, plural(info.param_types.len) },
                 );
                 for (cond.reads, info.param_types) |r, P| {
-                    if (c.variable(at, r, P)) |p| return p;
+                    if (c.variable(at, r, P, false)) |p| return p;
                 }
             }
             return c.relations();
+        }
+
+        /// A condition that is its variable (`def.Condition.is`) reads one, a `bool`, names
+        /// no reasons and has no function of its own. A variable of a window's state is a
+        /// `bool` where it stands (`windowReads`).
+        fn isVariable(comptime c: Self, comptime at: []const u8, comptime cond: def.Condition) ?[]const u8 {
+            const name = @tagName(cond.name);
+            if (cond.reads.len != 1) return say(
+                at,
+                "it is its variable, so it reads one, not {d}; a condition of more has a function",
+                .{cond.reads.len},
+            );
+            if (cond.why) |Why| return say(
+                at,
+                "it is its variable, so it names no reasons, not {s}; a condition that says why has a function",
+                .{@typeName(Why)},
+            );
+            if (@hasDecl(compiled.holds, name)) return say(
+                at,
+                "it is its variable, but {s} has a function \"{s}\" too; it has none",
+                .{ holdsField(c.d), name },
+            );
+            const r = cond.reads[0];
+            switch (r.of) {
+                .state, .param, .projection, .window => {},
+                else => return say(
+                    at,
+                    "it is {s}, which is no bool: a condition that is its variable reads one of the state, " ++
+                        "of a window's, a param or a projection",
+                    .{describe(r)},
+                ),
+            }
+            return c.variable(at, r, bool, true);
         }
 
         /// Each relation is named once, and is a condition the machine declares, without
@@ -474,8 +512,15 @@ fn Checker(comptime compiled: Types) type {
         }
 
         /// The problem of the variable `r` a condition reads into a
-        /// parameter of the type `P`, null for `anytype`, wherever it stands.
-        fn variable(comptime c: Self, comptime at: []const u8, comptime r: def.Read, comptime P: ?type) ?[]const u8 {
+        /// parameter of the type `P`, null for `anytype`, wherever it stands;
+        /// of a condition that is its variable where `is_variable`.
+        fn variable(
+            comptime c: Self,
+            comptime at: []const u8,
+            comptime r: def.Read,
+            comptime P: ?type,
+            comptime is_variable: bool,
+        ) ?[]const u8 {
             const State = c.d.state;
             const V: type = switch (r.of) {
                 .live => {
@@ -506,6 +551,7 @@ fn Checker(comptime compiled: Types) type {
             };
             const T = P orelse return null;
             if (T == V or (@typeInfo(V) != .optional and T == ?V)) return null;
+            if (is_variable) return say(at, "it is {s}, a {s}, not a bool", .{ describe(r), nameOf(V) });
             return say(at, "it reads {s}, a {s}, but its function takes a {s} there", .{
                 describe(r),
                 nameOf(V),
@@ -999,7 +1045,7 @@ fn Checker(comptime compiled: Types) type {
             const cond = for (c.d.conditions) |cond| {
                 if (std.mem.eql(u8, @tagName(cond.name), n)) break cond;
             } else return say(at, "the conditions have no \"{s}\"", .{n});
-            const types_of = @typeInfo(@TypeOf(@field(compiled.holds, n))).@"fn".param_types;
+            const types_of = @typeInfo(def.FunctionOf(compiled.holds, cond)).@"fn".param_types;
             for (cond.reads, types_of) |r, P| {
                 const what = describe(r);
                 const given = if (c.paramRead(r)) |param| G != void and @hasField(G, param) else false;
@@ -1083,7 +1129,7 @@ fn Checker(comptime compiled: Types) type {
             comptime G: type,
         ) ?[]const u8 {
             if (cond.why == null or (Params == void and G == void)) return null;
-            const types_of = @typeInfo(@TypeOf(@field(compiled.holds, @tagName(cond.name)))).@"fn".param_types;
+            const types_of = @typeInfo(def.FunctionOf(compiled.holds, cond)).@"fn".param_types;
             for (cond.reads, types_of) |r, P| {
                 const T = P orelse continue;
                 switch (r.of) {
@@ -1920,6 +1966,11 @@ fn Checker(comptime compiled: Types) type {
                     read.at,
                     "it reads the window's {s}, which the state of no kind it stands in has",
                     .{path},
+                );
+                if (read.is_variable) |name| if (T != bool) return say(
+                    read.at,
+                    "the condition \"{s}\" is the window's {s}, a {s}, not a bool",
+                    .{ @tagName(name), path, @typeName(T) },
                 );
                 for (c.t.windows, 0..) |k, ki| if (read.kinds >> ki & 1 != 0) {
                     const F = fieldAt(kindState(c.d, ki), path) orelse return say(
@@ -2820,6 +2871,8 @@ pub const WindowRead = struct {
     path: []const u8 = "",
     kinds: u64 = 0,
     problem: ?[]const u8 = null,
+    /// The condition that reads it, where it is its variable (`def.Condition.is`): a `bool`.
+    is_variable: ?def.Name = null,
 };
 
 /// What the conditions of `d` read of a window, where each stands: in the
@@ -2898,7 +2951,12 @@ pub fn windowReadsOf(
                 }) }};
                 continue;
             }
-            if (r.of == .window) out = out ++ .{WindowRead{ .at = s.at, .path = @tagName(r.name.?), .kinds = s.kinds }};
+            if (r.of == .window) out = out ++ .{WindowRead{
+                .at = s.at,
+                .path = @tagName(r.name.?),
+                .kinds = s.kinds,
+                .is_variable = if (cond.is_variable) cond.name else null,
+            }};
         }
     }
     return out;
