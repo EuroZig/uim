@@ -1002,10 +1002,38 @@ depends on the state or the settings are routes.
 },
 ```
 
-Cases are checked in order, and the first one whose condition holds wins; if none does,
-`otherwise` applies. A route's conditions can read more than an action's `when`: the live
-state, the top view, which may be none yet, the action's context and a param of it, the current
-action's payload and the current error (section 6).
+Cases are checked in order, and the first one that holds wins; if none does, `otherwise`
+applies. A route's conditions can read more than an action's `when`: the live state, the top
+view, which may be none yet, the action's context and a param of it, the current action's
+payload and the current error (section 6).
+
+### 4.1 A route by a value
+
+A route that picks among the values of one enum names that variable, `on`, and its cases name
+values of it, `is`, with no condition declared for each:
+
+```zig
+.{ .name = .@"Back.Route", .on = .window(.@"trail.back"), .cases = &.{
+    .{ .is = .history, .do = .to(.@"Op.ShowHistory") },
+    .{ .is = .commit, .do = .to(.@"Op.ShowCommit") },
+    .{ .is = .search, .when = .bookOpen, .do = .to(.@"Op.ShowSearch") },
+}, .otherwise = .to(.@"Op.ShowLibrary") },
+```
+
+- `on` is a variable a condition of a route can read (section 6), all but the params, whose
+  value is an exhaustive enum or an optional of one: a value of the state or of a window's, a
+  param of the context, a projection, or the top view, a `?View`.
+- A case names a value, `is`, a condition, `when`, or both. It holds where the variable has the
+  value and the condition holds, of those it names. A case of a condition alone stands in any
+  route, as in one without `on`.
+- A value is an enum literal, a field of the variable's enum; a machine may make the cases from
+  a list of them at compile time. A variable that is null has no value: its null takes a case
+  of `when` alone, or `otherwise`.
+- The variable is no condition: the machine declares none for it, and the outline guards a case
+  of a value by the variable, the value and its `when`. Which ways can be taken is worked out
+  over every value of the variable beside what the conditions of the cases read (section 9):
+  a route whose cases cover every value of a variable that is never null takes no `otherwise`.
+- A route decides by one variable. A fact more is the `when` of a case.
 
 A way of a route can set params, for the view or the operation it leads to and for what
 follows:
@@ -1651,7 +1679,8 @@ gives one of `holds` and `holds_of`.
   projection of it as an `A`, holds for none, as it is not called for a null one; one with a
   variable of many values beside it, or more combinations, proves nothing.
 - **A condition that is tried runs at compile time,** and so does one of a case of a route,
-  tried for the ways a place takes (`M.conditions.waysOf`). Its function reads only its
+  tried for the ways a place takes (`M.conditions.waysOf`) with every value of the route's `on`
+  beside its variables (section 4.1). Its function reads only its
   parameters and what compile time can:
   one that reads a global `var`, calls an `extern` function or calls through a function pointer
   fails with Zig's error, `unable to resolve comptime value` at the line of the function,
@@ -1710,13 +1739,15 @@ pub fn canSync(signed: bool, status: SyncStatus) uim.Holds(SyncWithheld) {
   condition (`M.reason_names`, `M.reasons`, `M.reasonId(reason)`), which the C ABI carries.
 
 **What the compiled machine says of them.** `M.Condition` is the enum of the conditions and
-`M.Variable` that of every variable a condition reads, named `state.a.b`, `param.name`,
-`projection.name`, `view` and so on; `M.ValueOf(variable)` is the type of its value.
-`M.conditions.reads(condition)` lists
+`M.Variable` that of every variable a condition reads, then the `on` of each route no
+condition reads (section 4.1), named `state.a.b`, `param.name`, `projection.name`, `view` and so
+on; `M.ValueOf(variable)` is the type of its value. A value a case of a route names is no
+condition. `M.conditions.reads(condition)` lists
 the variables of a condition in their order; `whenOf(view, action)`, `appWhenOf(action)` for
 an action of the app, which no view accepts, `requiresOf(view)`,
-`caseOf(route, case)`, `taskWhenOf(task)` and `sourceWhenOf(source)` name the condition that
-stands where. An action is named by its `owner`, an `M.Owner` (`.{ .view = view }` for a
+`caseOf(route, case)`, null for a case of a value alone, `taskWhenOf(task)` and
+`sourceWhenOf(source)` name the condition that stands where, and `onOf(route)` the variable of a
+route, null for one without. An action is named by its `owner`, an `M.Owner` (`.{ .view = view }` for a
 view's own action, `.global` or `.app`), and its place among that owner's actions:
 `canHold(view, owner, place)` says whether its `when` can hold where `view` accepts it, and
 `reasonsIn(view, owner, place)` which reasons it can give there; `verdict(owner, place, cx)`
@@ -2188,6 +2219,11 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   `requires`, the params as
   another type than the view's, such as `tasks.Sync: the condition "hasPath" reads the param
   path, which a task doesn't have`.
+- A route's `on` reads the params, a value the state, a window's state or the context doesn't
+  have, or a projection the machine doesn't declare, or is no exhaustive enum or optional of one;
+  a case names a value and its route no `on`, a value that is no field of its enum, or neither a
+  value nor a condition (section 4.1), such as `routes.Pane.Route.cases[0]: "history" is no
+  value of the state pane, a Pane`. A route reached in no window reads no window's state.
 - A target, a task's `op`, a view's `form` or a condition is not defined.
 - A source is defined twice; it posts a kind `notifications` doesn't declare or starts a task
   the machine doesn't have, or one twice; two sources post one kind, or start one task

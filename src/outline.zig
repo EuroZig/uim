@@ -10,6 +10,7 @@
 //! It is made at compile time from `M.machine` and the machine as its author wrote it, and holds
 //! names and indices alone: no type and no value of the machine. It reads nothing at run time.
 
+const std = @import("std");
 const def = @import("def.zig");
 const m = @import("machine.zig");
 const Index = m.Index;
@@ -96,8 +97,11 @@ pub fn Outline(comptime M: type) type {
             /// holds.
             none,
             /// The condition holds: the `when` of an action, for its `do` and its `then`, and the
-            /// `when` of a case of a route.
+            /// `when` of a case of a route that names no value.
             holds: M.Condition,
+            /// The route's variable has the value, and the condition holds where the case names
+            /// one too: a case of a route that names a value, `is`.
+            is: Value,
             /// The condition doesn't hold: the `requires` of a view, and the condition a dialog
             /// the model opens opens on.
             fails: M.Condition,
@@ -106,6 +110,25 @@ pub fn Outline(comptime M: type) type {
             /// The call ended with an error no route before it names: an error route `.any`.
             any_error,
         };
+
+        /// A case of a route that names a value of the route's variable.
+        pub const Value = struct {
+            /// The route's variable, its `on`.
+            variable: M.Variable,
+            /// The name of the value, a value of the variable's enum.
+            value: []const u8,
+            /// The condition the case names beside the value, its `when`; null for none.
+            when: ?M.Condition,
+        };
+
+        /// The name of the variable `v` in words: the path of a value of the state or of a
+        /// window's, or the name of a param or of a projection, such as `trail.back`; the
+        /// view, the context, … by that name.
+        pub fn variableName(v: M.Variable) []const u8 {
+            const name = @tagName(v);
+            const dot = std.mem.indexOfScalar(u8, name, '.') orelse return name;
+            return name[dot + 1 ..];
+        }
 
         const t = &M.machine;
         const d = M.definition;
@@ -174,7 +197,9 @@ pub fn Outline(comptime M: type) type {
             for (t.tasks, 0..) |task, ti| {
                 out = out ++ usesOf(.runs, nodeOf(.task, ti), null, .operation, &.{task.operation});
             }
-            for (t.sources, 0..) |source, si| out = out ++ usesOf(.starts, nodeOf(.source, si), null, .task, source.starts);
+            for (t.sources, 0..) |source, si| {
+                out = out ++ usesOf(.starts, nodeOf(.source, si), null, .task, source.starts);
+            }
             break :blk out;
         };
 
@@ -349,7 +374,16 @@ pub fn Outline(comptime M: type) type {
                     const view = d.views[v];
                     return .{ .fails = conditionOf(if (view.requires) |r| r.holds else view.opens.?.when) };
                 },
-                .route => |r| if (r.case) |c| .{ .holds = conditionOf(d.routes[r.route].cases[c].when) } else .none,
+                .route => |r| {
+                    const c = d.routes[r.route].cases[r.case orelse return .none];
+                    const when: ?M.Condition = if (c.when) |name| conditionOf(name) else null;
+                    const value = c.is orelse return .{ .holds = when.? };
+                    return .{ .is = .{
+                        .variable = M.conditions.onOf(@fromBackingInt(r.route)).?,
+                        .value = @tagName(value),
+                        .when = when,
+                    } };
+                },
                 .operation_error => |e| errorGuard(t.operations[e.of].errors[e.place]),
                 .kind_error => |e| errorGuard(t.windows[e.of].errors[e.place]),
                 .machine_error => |i| errorGuard(t.errors[i]),

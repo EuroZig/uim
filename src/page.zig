@@ -188,7 +188,8 @@ fn Page(comptime M: type) type {
         /// The use at `ui`, with its action and what it does to the node it names.
         fn use(p: Self, ui: m.Index) Writer.Error!void {
             const w = p.w;
-            const u = O.uses[ui];
+            // A machine without uses names none.
+            const u = if (comptime O.uses.len == 0) unreachable else O.uses[ui];
             try w.print("<li id=\"use-{d}\">", .{ui});
             const v = verb(u.kind);
             if (u.action) |a| {
@@ -214,7 +215,8 @@ fn Page(comptime M: type) type {
         /// and what it does, and a link to it.
         fn usedBy(p: Self, ui: m.Index) Writer.Error!void {
             const w = p.w;
-            const u = O.uses[ui];
+            // A machine without uses names none.
+            const u = if (comptime O.uses.len == 0) unreachable else O.uses[ui];
             try w.writeAll("<li>");
             try p.of(u.from);
             if (u.action) |a| {
@@ -251,6 +253,11 @@ fn Page(comptime M: type) type {
             switch (e.guard) {
                 .none => {},
                 .holds => |c| try code(w, " when ", @tagName(c), ""),
+                .is => |x| {
+                    try code(w, " when ", O.variableName(x.variable), "");
+                    try code(w, " is ", x.value, "");
+                    if (x.when) |c| try code(w, " and ", @tagName(c), "");
+                },
                 .fails => |c| try code(w, " where ", @tagName(c), " fails"),
                 .@"error" => |x| try code(w, " on ", @tagName(x), ""),
                 .any_error => try w.writeAll(" on any other error"),

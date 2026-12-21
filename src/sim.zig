@@ -1571,17 +1571,24 @@ pub fn Simulation(comptime M: type) type {
         /// have, and where those begin in the explorer's tables.
         const Input = struct { vars: []const M.Variable, count: usize, at: usize };
 
-        /// The inputs of the conditions, each once. A condition that reads
+        /// The inputs of the conditions, each once, then the variable of each route, its `on`,
+        /// as one more input where no condition's is it. A condition that reads
         /// no readable variable has none, nor does one whose readable
-        /// variables have more than `compile.tried_values` combinations.
+        /// variables have more than `compile.tried_values` combinations, nor a
+        /// route's variable that is not readable or has more values than that.
         const inputs: []const Input = blk: {
             @setEvalBranchQuota(10_000_000);
+            var read: []const []const M.Variable = &.{};
+            for (std.enums.values(M.Condition)) |c| read = read ++ .{M.conditions.reads(c)};
+            for (std.enums.values(M.Route)) |r| if (M.conditions.onOf(r)) |v| {
+                read = read ++ .{@as([]const M.Variable, &.{v})};
+            };
             var out: []const Input = &.{};
             var at: usize = 0;
-            for (std.enums.values(M.Condition)) |c| {
+            for (read) |reads| {
                 var vars: []const M.Variable = &.{};
                 var count: usize = 1;
-                for (M.conditions.reads(c)) |v| if (readable(v)) {
+                for (reads) |v| if (readable(v)) {
                     vars = vars ++ .{v};
                     count *= compile.valueCount(M.ValueOf(v)).?;
                 };

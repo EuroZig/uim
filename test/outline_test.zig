@@ -292,7 +292,8 @@ fn guardOf(comptime M: type, comptime O: type, comptime place: Place) O.Guard {
         }),
         .requires => |v| .{ .fails = C.requiresOf(@fromBackingInt(v)) orelse
             @field(M.Condition, @tagName(M.definition.views[v].opens.?.when)) },
-        .route => |r| if (r.case) |c| .{ .holds = C.caseOf(@fromBackingInt(r.route), c) } else .none,
+        // The machines here have no route by a value: each case names a condition.
+        .route => |r| if (r.case) |c| .{ .holds = C.caseOf(@fromBackingInt(r.route), c).? } else .none,
         .operation_error => |e| errorGuard(O, t.operations[e.of].errors[e.place]),
         .kind_error => |e| errorGuard(O, t.windows[e.of].errors[e.place]),
         .machine_error => |i| errorGuard(O, t.errors[i]),

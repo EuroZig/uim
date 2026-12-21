@@ -15,8 +15,9 @@
 //! model, and the depth of a window's stack where the machine names one other than the
 //! default, so that a log of a machine with a deeper stack is refused at its start, and the
 //! conditions the machine names as relations where it names any, which change which actions
-//! can be available, and the tasks an action or an operation starts and stops where it names
-//! any; the types
+//! can be available, the tasks an action or an operation starts and stops where it names
+//! any, and the variable of each route, its `on`, and the value each case names, its `is`,
+//! where some route names a variable; the types
 //! all the way down: the kind of each type, the names of its
 //! fields and cases in their order and the type of each, the width of a
 //! number and the length of an array. A type that holds itself is hashed
@@ -58,6 +59,17 @@ pub fn of(comptime M: type) u64 {
         // The relations, which change which actions can be available, where the machine names
         // any: one that names none has the digest without them.
         if (M.conditions.relations.len != 0) d.value(@as([]const M.Condition, &M.conditions.relations));
+        // The variable of each route and the value each case names, which change the way a route
+        // takes, where some route names a variable: a machine whose routes name none has the
+        // digest without them.
+        const routes = M.definition.routes;
+        const by_value = for (routes) |r| {
+            if (r.on != null) break true;
+        } else false;
+        if (by_value) for (routes, 0..) |r, ri| {
+            d.value(M.conditions.onOf(@fromBackingInt(ri)));
+            for (r.cases) |c| d.value(@as(?[]const u8, if (c.is) |v| @tagName(v) else null));
+        };
         return d.h;
     }
 }

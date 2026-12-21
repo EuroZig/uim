@@ -283,6 +283,19 @@ pub fn valueCount(comptime T: type) ?usize {
     };
 }
 
+/// The enum whose values the variable of a route that is a `T` has: `T` where it is an
+/// exhaustive enum, the enum of an optional of one; null for any other type.
+pub fn EnumOfValue(comptime T: type) ?type {
+    const E = switch (@typeInfo(T)) {
+        .optional => |o| o.child,
+        else => T,
+    };
+    return switch (@typeInfo(E)) {
+        .@"enum" => |e| if (e.mode == .exhaustive) E else null,
+        else => null,
+    };
+}
+
 /// Whether every case of the tagged union `U` is `void`.
 fn allVoid(comptime U: type) bool {
     for (@typeInfo(U).@"union".field_types) |Case| if (Case != void) return false;
@@ -710,8 +723,24 @@ fn Checker(comptime compiled: Types) type {
                 }
             }
             for (d.routes) |r| {
+                const on = c.routeOn("routes." ++ @tagName(r.name) ++ ".on", r.on);
+                if (on.problem) |p| return p;
                 for (r.cases, 0..) |case, i| {
                     const at = std.fmt.comptimePrint("routes.{s}.cases[{d}]", .{ @tagName(r.name), i });
+                    if (case.is == null and case.when == null)
+                        return say(at, "it names neither a value, `is`, nor a condition, `when`", .{});
+                    if (case.is) |value| {
+                        const E = on.E orelse return say(
+                            at,
+                            "it names the value \"{s}\", but its route names no variable, `on`",
+                            .{@tagName(value)},
+                        );
+                        if (!@hasField(E, @tagName(value))) return say(
+                            at,
+                            "\"{s}\" is no value of {s}, a {s}",
+                            .{ @tagName(value), describe(r.on.?), @typeName(E) },
+                        );
+                    }
                     if (c.condition(at, case.when, .route, null, void)) |p| return p;
                     if (case.params) |constants| if (nullConstant(at, constants)) |p| return p;
                 }
@@ -989,6 +1018,54 @@ fn Checker(comptime compiled: Types) type {
                 );
             }
             return null;
+        }
+
+        /// The variable of a route, its `on`, at `at`: the enum of its values, or what is wrong
+        /// with it. A route reads it as a condition of a route reads a variable, so not the
+        /// params, and it is an exhaustive enum or an optional of one. A value of a window's
+        /// state has its type in the first kind whose state has it; `windowReads` holds it to
+        /// that type in each kind the route is reached in. Neither for a route that names none.
+        fn routeOn(comptime c: Self, comptime at: []const u8, comptime read: ?def.Read) struct {
+            E: ?type = null,
+            problem: ?[]const u8 = null,
+        } {
+            const on = read orelse return .{};
+            const T: type = switch (on.of) {
+                .live => c.d.state,
+                .state => fieldAt(c.d.state, @tagName(on.name.?)) orelse
+                    return .{ .problem = say(at, "the live state has no {s}", .{@tagName(on.name.?)}) },
+                .view => ?compiled.View,
+                .param => if (@hasField(Context, @tagName(on.name.?)))
+                    @FieldType(Context, @tagName(on.name.?))
+                else
+                    return .{ .problem = say(
+                        at,
+                        "it reads the param \"{s}\", which no view, operation or payload declares",
+                        .{@tagName(on.name.?)},
+                    ) },
+                .params => return .{
+                    .problem = say(at, "it reads the params, which a route doesn't have: it reads the context", .{}),
+                },
+                .context => Context,
+                .payload => compiled.Payload,
+                .@"error" => ?compiled.ErrorInfo,
+                .projection => ?(c.projectionNamed(on.name.?) orelse return .{ .problem = say(
+                    at,
+                    "it reads the projection \"{s}\", which the machine doesn't declare",
+                    .{@tagName(on.name.?)},
+                ) }).type,
+                .window => windowFieldType(c.d, 0, @tagName(on.name.?)) orelse return .{ .problem = say(
+                    at,
+                    "it reads the window's {s}, which the state of no kind of window has",
+                    .{@tagName(on.name.?)},
+                ) },
+            };
+            const E = EnumOfValue(T) orelse return .{ .problem = say(
+                at,
+                "it reads {s}, a {s}; a route decides by an exhaustive enum or an optional of one",
+                .{ describe(on), nameOf(T) },
+            ) };
+            return .{ .E = E };
         }
 
         /// A constant of `constants`, at `at`, that is null: a constant sets a value.
@@ -2926,9 +3003,10 @@ pub const WindowRead = struct {
     is_variable: ?def.Name = null,
 };
 
-/// What the conditions of `d` read of a window, where each stands: in the
-/// `when` of an action of a view, its `requires` and a relation that stands in
-/// it (`standsIn`), in the kinds the view is shown in; in a case of a route, in the kinds it is reached in, and in no
+/// What the conditions of `d` read of a window, where each stands, and the `on`
+/// of each route: in the `when` of an action of a view, its `requires` and a
+/// relation that stands in it (`standsIn`), in the kinds the view is shown in;
+/// in a case of a route and its `on`, in the kinds it is reached in, and in no
 /// window; in a task or a source of a kind, in that kind. What stands in no
 /// window reads no `.window`, and what is the app's, an app action, task or
 /// source, no `.view`, param or params either, but for a param an app action
@@ -2965,14 +3043,27 @@ pub fn windowReadsOf(
         const at = "app.actions." ++ @tagName(a.name);
         stands = stands ++ .{Stand{ .at = at, .name = w, .none = true, .app = true, .given = a.given orelse void }};
     };
+    var out: []const WindowRead = &.{};
     for (d.routes, 0..) |r, ri| {
         const p = reached[t.views.len + ri];
-        for (r.cases, 0..) |case, i| stands = stands ++ .{Stand{
-            .at = std.fmt.comptimePrint("routes.{s}.cases[{d}]", .{ @tagName(r.name), i }),
-            .name = case.when,
-            .kinds = p.kinds,
-            .none = p.none,
-        }};
+        for (r.cases, 0..) |case, i| if (case.when) |w| {
+            stands = stands ++ .{Stand{
+                .at = std.fmt.comptimePrint("routes.{s}.cases[{d}]", .{ @tagName(r.name), i }),
+                .name = w,
+                .kinds = p.kinds,
+                .none = p.none,
+            }};
+        };
+        // The route's own variable, in the kinds it is reached in.
+        const on = r.on orelse continue;
+        if (on.of != .window) continue;
+        const at = "routes." ++ @tagName(r.name) ++ ".on";
+        out = out ++ .{if (p.none) WindowRead{ .at = at, .problem = say(
+            at,
+            "it reads the window's {s}, which it doesn't have where it stands in no window: " ++
+                "a route reached from the start, an app action or an app task",
+            .{@tagName(on.name.?)},
+        ) } else WindowRead{ .at = at, .path = @tagName(on.name.?), .kinds = p.kinds }};
     }
     for (d.tasks, t.tasks) |task, tt| if (task.when) |w| {
         stands = stands ++ .{ofKind("tasks." ++ @tagName(task.name), w, tt.window)};
@@ -2980,7 +3071,6 @@ pub fn windowReadsOf(
     for (d.sources, t.sources) |s, ts| if (s.when) |w| {
         stands = stands ++ .{ofKind("sources." ++ @tagName(s.name), w, ts.window)};
     };
-    var out: []const WindowRead = &.{};
     for (stands) |s| {
         const cond = for (d.conditions) |cond| {
             if (std.mem.eql(u8, @tagName(cond.name), @tagName(s.name))) break cond;

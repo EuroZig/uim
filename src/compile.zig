@@ -49,8 +49,8 @@
 //!   `NotesOf(form)`, a text per field, and `FlagsOf(form)`, a flag per field
 //! - `machine`, the tables (machine.zig), with the actions each view accepts
 //! - `digest`, a hash of the machine's names, types and tables (digest.zig)
-//! - `Condition`, the conditions, `Variable`, the variables they read, and
-//!   `ValueOf(variable)`, the type of a variable's value
+//! - `Condition`, the conditions, `Variable`, the variables they read and those the
+//!   routes decide by, and `ValueOf(variable)`, the type of a variable's value
 //! - `Reason`, the reasons of the conditions that name them, a case per
 //!   condition that holds its enum (`ReasonOf(condition)`), each reason
 //!   with a flat id (`reason_names`, `reasons`, `reasonId`); and `Verdict`,
@@ -1388,7 +1388,8 @@ pub fn Compiled(comptime d: def.Machine) type {
         };
 
         /// Every variable a condition reads, each once, in the order the
-        /// conditions read them: `live`, `view`, `params`, `context`,
+        /// conditions read them, then the `on` of each route no condition
+        /// reads, in the order of the routes: `live`, `view`, `params`, `context`,
         /// `payload` and `error` by those names, a value of the state as
         /// `state.` and its path, such as `state.sync.status`, a param as
         /// `param.` and its name, and a projection as `projection.` and its
@@ -1441,8 +1442,8 @@ pub fn Compiled(comptime d: def.Machine) type {
         /// that names its reasons holds where it gives `.yes`.
         ///
         /// `reads`, `whenOf`, `requiresOf`, `caseOf`, `taskWhenOf` and `sourceWhenOf` say
-        /// which condition stands where and which variables it reads,
-        /// `canHold` whether an action's condition can hold in a view at
+        /// which condition stands where and which variables it reads, `onOf`
+        /// which variable a route decides by, `canHold` whether an action's condition can hold in a view at
         /// all, `reasonsIn` which reasons it can give there, `valueOf`
         /// the value of a variable of the state, and `argumentOf` the
         /// argument of a projection the params of a view hold. `waysOf`,
@@ -1592,19 +1593,53 @@ pub fn Compiled(comptime d: def.Machine) type {
                 }
             }
 
-            /// The `when` of the case at `case` in `route`.
+            /// Does the case at `case` in `route` hold: has the route's variable, read from
+            /// `cx` as a condition of a route reads it, the case's value, where it names one,
+            /// and does its `when` hold, where it names one?
             pub fn routeCase(route: Route, case: usize, cx: anytype) bool {
                 @setEvalBranchQuota(quota);
                 if (d.routes.len == 0) {
                     return true;
                 } else {
                     switch (route) {
-                        inline else => |at| inline for (d.routes[@backingInt(at)].cases, 0..) |c, ci| {
-                            if (ci == case) return holds(c.when, .route, null, null, cx) == .yes;
+                        inline else => |at| {
+                            const r = comptime d.routes[@backingInt(at)];
+                            inline for (r.cases, 0..) |c, ci| if (ci == case) {
+                                if (c.is) |value| if (!isValue(r.on.?, value, onValue(r.on.?, cx))) return false;
+                                const name = c.when orelse return true;
+                                return holds(name, .route, null, null, cx) == .yes;
+                            };
                         },
                     }
                     return true;
                 }
+            }
+
+            /// The value of `on`, the variable of a route, from `cx`, as a condition of a route
+            /// reads it: null for a param that is null, and for a projection of one.
+            fn onValue(comptime on: def.Read, cx: anytype) Value(on, .route, null, void) {
+                return switch (on.of) {
+                    .state => stateValue(@tagName(on.name.?), cx.state),
+                    .view => cx.view,
+                    .param => @field(cx.context, @tagName(on.name.?)),
+                    .projection => {
+                        const p = comptime projectionOf(on.name.?);
+                        const argument = @field(cx.context, argumentName(p));
+                        if (comptime @typeInfo(@TypeOf(argument)) != .optional) return cx.answers.answer(p, argument);
+                        return cx.answers.answer(p, argument orelse return null);
+                    },
+                    // The checks refuse it where no window is.
+                    .window => windowValue(@tagName(on.name.?), cx.window.?.state()),
+                    else => @compileError("a route's variable is no " ++ @tagName(on.of)),
+                };
+            }
+
+            /// Is `v`, a value of `on`, the value `name` of its enum? Never where it is null.
+            fn isValue(comptime on: def.Read, comptime name: def.Name, v: Value(on, .route, null, void)) bool {
+                const E = check.EnumOfValue(Value(on, .route, null, void)).?;
+                const want = @field(E, @tagName(name));
+                if (comptime @typeInfo(@TypeOf(v)) == .optional) return v != null and v.? == want;
+                return v == want;
             }
 
             /// The `when` of `task`.
@@ -1791,9 +1826,16 @@ pub fn Compiled(comptime d: def.Machine) type {
                 return conditionOf(r.holds);
             }
 
-            /// The condition of the case at `case` in `route`.
-            pub fn caseOf(comptime route: Route, comptime case: usize) Condition {
-                return conditionOf(d.routes[@backingInt(route)].cases[case].when);
+            /// The condition of the case at `case` in `route`, null for a case of a value alone.
+            pub fn caseOf(comptime route: Route, comptime case: usize) ?Condition {
+                return conditionOf(d.routes[@backingInt(route)].cases[case].when orelse return null);
+            }
+
+            /// The variable the cases of `route` name values of, its `on`; null for a route
+            /// that names none.
+            pub fn onOf(comptime route: Route) ?Variable {
+                const on = d.routes[@backingInt(route)].on orelse return null;
+                return @fromBackingInt(indexOfRead(variables, on).?);
             }
 
             /// The condition of the `when` of `task`, null for a task without one.
@@ -2534,19 +2576,20 @@ pub fn Compiled(comptime d: def.Machine) type {
             pub const Way = struct { route: Route, case: ?usize };
 
             /// Which ways of `route` are taken where it is reached from `from`: a flag for each
-            /// case, in their order, then one for the `otherwise`. The variables the conditions
-            /// of the cases read are tried over every combination of their values, as `canHold`
-            /// tries those of an action's condition, the view and the params `from` fixes at
-            /// their values: a way is taken where a combination makes it the first that holds.
-            /// Where the combinations are more than `tried_values`, or a variable has many
-            /// values, each case is tried alone: one that holds for no values is not taken, nor
-            /// is any way after one that holds for every value; every other way is.
+            /// case, in their order, then one for the `otherwise`. The route's `on` and the
+            /// variables the conditions of the cases read are tried over every combination of
+            /// their values, as `canHold` tries those of an action's condition, the view and the
+            /// params `from` fixes at their values: a way is taken where a combination makes it
+            /// the first that holds. Where the combinations are more than `tried_values`, or a
+            /// variable has many values, each case is tried alone: one that holds for no values
+            /// is not taken, nor is any way after one that holds for every value; every other
+            /// way is.
             pub fn waysOf(comptime route: Route, comptime from: Arrival) []const bool {
                 comptime {
                     @setEvalBranchQuota(quota);
                     const r = d.routes[@backingInt(route)];
-                    var vars: []const def.Read = &.{};
-                    for (r.cases) |c| for (declOf(c.when).reads) |read| {
+                    var vars: []const def.Read = if (r.on) |on| &.{on} else &.{};
+                    for (r.cases) |c| for (caseReads(r, c)) |read| {
                         if (indexOfRead(vars, read) == null) vars = vars ++ .{read};
                     };
                     var out: [r.cases.len + 1]bool = @splat(false);
@@ -2555,7 +2598,7 @@ pub fn Compiled(comptime d: def.Machine) type {
                         for (0..total) |combination| {
                             const digits = digitsOf(vars, from, combination);
                             const way = for (r.cases, 0..) |c, i| {
-                                if (caseHolds(c.when, vars, from, &digits)) break i;
+                                if (caseHolds(r, c, vars, from, &digits)) break i;
                             } else r.cases.len;
                             if (!out[way]) left -= 1;
                             out[way] = true;
@@ -2564,7 +2607,7 @@ pub fn Compiled(comptime d: def.Machine) type {
                     } else {
                         var after_always = false;
                         for (r.cases, 0..) |c, i| {
-                            const alone = caseAlone(c.when, from);
+                            const alone = caseAlone(r, c, from);
                             out[i] = alone.can_hold and !after_always;
                             after_always = after_always or alone.always;
                         }
@@ -2800,10 +2843,35 @@ pub fn Compiled(comptime d: def.Machine) type {
                 return out;
             }
 
+            /// What the case `c` of the route `r` reads: the route's `on` where it names a
+            /// value, then what its condition reads where it names one.
+            fn caseReads(comptime r: def.Route, comptime c: def.Case) []const def.Read {
+                const on: []const def.Read = if (c.is != null) &.{r.on.?} else &.{};
+                const of_when: []const def.Read = if (c.when) |name| declOf(name).reads else &.{};
+                return on ++ of_when;
+            }
+
+            /// Does the case `c` of the route `r` hold for the values at `digits` of `vars`,
+            /// which hold what it reads: has the route's `on` its value, and does its condition
+            /// hold (`conditionHolds`)?
+            fn caseHolds(
+                comptime r: def.Route,
+                comptime c: def.Case,
+                comptime vars: []const def.Read,
+                comptime from: Arrival,
+                comptime digits: []const usize,
+            ) bool {
+                if (c.is) |value| {
+                    const on = r.on.?;
+                    if (!isValue(on, value, routeValue(on, from, digits[indexOfRead(vars, on).?]))) return false;
+                }
+                return conditionHolds(c.when orelse return true, vars, from, digits);
+            }
+
             /// Does the condition `name` of a case hold for the values at `digits` of `vars`?
             /// Not where a param or the argument of a projection is null and its function takes
             /// a `T`, which `routeCase` doesn't call it for.
-            fn caseHolds(
+            fn conditionHolds(
                 comptime name: def.Name,
                 comptime vars: []const def.Read,
                 comptime from: Arrival,
@@ -2822,16 +2890,23 @@ pub fn Compiled(comptime d: def.Machine) type {
                 return if (c.why == null) said else said == .yes;
             }
 
-            /// What trying the condition `name` of a case alone says: whether it holds for some
+            /// What trying the case `c` of the route `r` alone says: whether it holds for some
             /// values and for every value of what it reads. One not tried can hold, and doesn't
             /// always.
-            fn caseAlone(comptime name: def.Name, comptime from: Arrival) struct { can_hold: bool, always: bool } {
-                const vars = declOf(name).reads;
+            fn caseAlone(
+                comptime r: def.Route,
+                comptime c: def.Case,
+                comptime from: Arrival,
+            ) struct { can_hold: bool, always: bool } {
+                var vars: []const def.Read = &.{};
+                for (caseReads(r, c)) |read| if (indexOfRead(vars, read) == null) {
+                    vars = vars ++ .{read};
+                };
                 const total = combinations(vars, from) orelse return .{ .can_hold = true, .always = false };
                 var can_hold = false;
                 var always = true;
                 for (0..total) |combination| {
-                    const holds_here = caseHolds(name, vars, from, &digitsOf(vars, from, combination));
+                    const holds_here = caseHolds(r, c, vars, from, &digitsOf(vars, from, combination));
                     can_hold = can_hold or holds_here;
                     always = always and holds_here;
                 }
@@ -2897,12 +2972,16 @@ pub fn Compiled(comptime d: def.Machine) type {
 
         const form_names = namesOf(d.forms);
 
-        /// What the conditions read, each once, in their order.
+        /// What the conditions read, each once, in their order, then the `on` of each route
+        /// that no condition reads, in the order of the routes.
         const variables: []const def.Read = blk: {
             @setEvalBranchQuota(quota);
             var out: []const def.Read = &.{};
             for (d.conditions) |c| for (c.reads) |r| {
                 if (indexOfRead(out, r) == null) out = out ++ .{r};
+            };
+            for (d.routes) |r| if (r.on) |on| {
+                if (indexOfRead(out, on) == null) out = out ++ .{on};
             };
             break :blk out;
         };

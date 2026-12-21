@@ -147,8 +147,10 @@ its conditions name each other too, as a condition is typed on the machine that 
 compiled machine whole, at compile time, as nodes and edges: a node for each kind of window,
 view, route, operation, effect, task and source, by its name, and an edge for each target of the
 tables (`machine.targetsOf`), from the node its place is of to the nodes it leads to, with what
-guards it: the condition of an action's `when` or of a case of a route, which holds, that of a
-view's `requires` or of a dialog the model opens, which fails, or the error of an error route.
+guards it: the condition of an action's `when` or of a case of a route, which holds, the value a
+case of a route by a value names of the route's variable, with the condition it names beside it,
+that of a view's `requires` or of a dialog the model opens, which fails, or the error of an error
+route.
 What is no target is a use: a task an action, an operation or a source starts or stops, the
 operation a task runs, an effect an operation lists and a dialog it asks with. Each node lists
 the edges and the uses that lead to it and those that are of it, and an operation its mode. It
@@ -482,7 +484,9 @@ window (`Runtime(M).One`).
 - Machine
   - What: What a machine compiles into, and the mistakes that keep one from compiling
   - Uses: Small machines, each with one mistake
-  - Zig: `test/compile_test.zig`, `test/check_test.zig`
+  - Zig: `test/compile_test.zig`, `test/check_test.zig`, `test/value_route_test.zig` (a route by
+    a value: its cases made from a list, decided at run time, its ways, its checks, its guard
+    in the outline and the page, and the digest)
 - Stacks
   - What: No stack of views a window can hold is deeper than the machine's `max_depth`: the
     stacks of each kind of window are listed from the tables, every condition and every error
@@ -671,7 +675,8 @@ window (`Runtime(M).One`).
   - What: The outline of a machine (§1) has a node for every value of each enum that names a
     kind of window, a view, a route, an operation, an effect, a task or a source, by its name,
     and an edge for every target, each once, from the node of its place to the nodes it leads
-    to, with its guard as the machine's `conditions` name it; a use for every task, operation,
+    to, with its guard as the machine's `conditions` name it, or as a case of a route names a
+    value of the route's variable; a use for every task, operation,
     effect and dialog a node or an action names beside its targets; each node lists the edges and
     the uses into it and out of it, and an operation its mode
   - Uses: Each machine of the files of `test/` that hold machines alone, and a machine with a
@@ -1055,8 +1060,9 @@ The machine's **points** are what a session counts and an exploration seeks:
 - **The ways of a route.** The library tries the ways of each route from each place it is
   reached from: an action of a view, through the routes and the `replace`s its `do` goes
   through, an operation's `then`, its error routes, those of the kinds and the machine's, an action's
-  `then` and the start. The variables the conditions of its cases read are tried over every
-  combination of their values, as an action's condition is: the view is that of the action
+  `then` and the start. The route's variable, its `on`, and the variables the conditions of its
+  cases read are tried over every combination of their values, as an action's condition is, a
+  case of a value holding where the variable has it: the view is that of the action
   where no `replace` popped it, and any otherwise, and the params the constants of the action
   and of the ways taken set are fixed. A way is taken from there where a combination makes it
   the first that holds. Where the combinations are more than `uim.compile.tried_values`, or a
@@ -1342,7 +1348,9 @@ not compile, and a test asks first and is skipped:
   An input is what a condition reads of the view, of the values of the state with few values (a
   `bool`, an exhaustive enum, an optional of one) and of the projections that take a param,
   whose answer it reads for the argument the top view holds, null where it holds none, with at
-  most `uim.compile.tried_values` combinations; conditions that read the same have one. So a
+  most `uim.compile.tried_values` combinations; conditions that read the same have one. The
+  variable a route decides by, its `on`, is one more input where it is such a value and no
+  condition's input is it alone. So a
   state that no message ended in before is kept though it made no point reachable yet, and so
   is one where a menu first ended on an item of a new answer. What is available and what an
   input holds is read from the runtime as the session comes to the place, with the actions each

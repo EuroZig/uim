@@ -584,16 +584,26 @@ pub const Constants = struct {
 
 pub const Route = struct {
     name: Name,
-    /// Checked in order; the first whose condition holds wins.
+    /// The variable its cases' values are of, `is`: an exhaustive enum or an optional of one,
+    /// read as a condition of a route reads it: `.state(.@"sync.status")`, `.view`,
+    /// `.param(.area)`, `.projection(.kind)`, `.window(.@"trail.back")`. Null for a route whose
+    /// cases name a condition alone.
+    on: ?Read = null,
+    /// Checked in order; the first that holds wins.
     cases: []const Case,
     otherwise: Target,
     /// Constants added to the action's context when `otherwise` is taken, as a case's `params`.
     otherwise_params: ?Constants = null,
 };
 
+/// A case of a route: it holds where the route's variable has the value `is` and the
+/// condition `when` holds, of those it names, at least one.
 pub const Case = struct {
     /// The name of a condition.
-    when: Name,
+    when: ?Name = null,
+    /// A value of the enum of the route's `on`, which the variable has where the case holds. A
+    /// variable that is null has no value: its null takes a case of `when` alone, or `otherwise`.
+    is: ?Name = null,
     do: Target,
     /// Constants added to the action's context when the case is taken: `.of(.{ .format = .pdf })`.
     /// Each sets its param to a value, for the views and operations the case leads to; none is null.
