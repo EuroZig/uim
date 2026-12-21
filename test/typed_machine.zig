@@ -305,9 +305,40 @@ pub const Texts = struct {
     }
 };
 
+/// Why the core could not be made, and why the session failed, in each language.
+pub const Failures = struct {
+    pub fn created(kind: uim.abi.CreateFailureKind, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (kind) {
+                .settings => "The settings could not be read.",
+                .memory => "There is not enough memory to start.",
+                .threads => "The work in the background could not start.",
+                .project => "The app could not be set up with its settings.",
+                .routes => "The app is put together wrongly.",
+            },
+            .german => switch (kind) {
+                .settings => "Die Einstellungen konnten nicht gelesen werden.",
+                .memory => "Zum Starten fehlt Arbeitsspeicher.",
+                .threads => "Die Arbeit im Hintergrund konnte nicht starten.",
+                .project => "Die App konnte mit ihren Einstellungen nicht eingerichtet werden.",
+                .routes => "Die App ist falsch zusammengesetzt.",
+            },
+        };
+    }
+
+    pub fn failed(reason: uim.runtime.Failed.Reason, language: Language) []const u8 {
+        const loop = reason == .loop;
+        return switch (language) {
+            .english => if (loop) "The app went round in circles." else "Something went wrong inside the app.",
+            .german => if (loop) "Die App drehte sich im Kreis." else "In der App ist ein Fehler aufgetreten.",
+        };
+    }
+};
+
 pub const machine: uim.Machine = .{
     .start = .to(.Home),
     .languages = Language,
+    .core_failures = Failures,
     .texts = Texts,
     .state = State,
     .conditions = &.{

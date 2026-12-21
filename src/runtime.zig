@@ -85,6 +85,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
+const def_mod = @import("def.zig");
 const m = @import("machine.zig");
 const indexOf = m.indexOf;
 const toEnum = m.toEnum;
@@ -103,18 +104,9 @@ pub const Failed = struct {
     reason: Reason,
     cause: []const u8,
 
-    pub const Reason = enum(u32) {
-        /// The app core and the machine disagree: a view that may not be
-        /// shown has no view below it, or a param is missing; or a view would
-        /// be one more than the machine's `max_depth` in a window's stack.
-        internal = 0,
-        /// A target that needs an open view was reached with none open.
-        no_view = 1,
-        /// More than `max_steps` steps without showing a view.
-        loop = 2,
-        /// An operation failed with an error that has no error route.
-        no_error_route = 3,
-    };
+    /// Why: the app core and the machine disagree, a view was needed and none is open, a loop,
+    /// or an error with no route. The project words each (`uim.Machine.core_failures`).
+    pub const Reason = def_mod.FailedReason;
 };
 
 /// The id of the first window opened: in a machine that names no windows,

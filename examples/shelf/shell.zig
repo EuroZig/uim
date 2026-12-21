@@ -82,7 +82,7 @@ const Screen = struct {
             },
             .failed => |f| {
                 s.over = true;
-                s.print("The app failed: {s}\n", .{f.cause});
+                s.print("{s} ({s})\n", .{ shelf.CoreFailures.failed(f.reason, .english), f.cause });
             },
         }
     }

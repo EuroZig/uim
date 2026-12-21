@@ -31,6 +31,26 @@ pub const Mode = tables.Mode;
 pub const WhileRunning = tables.WhileRunning;
 pub const Runs = tables.Runs;
 
+/// Why `create` made no core (`uim.abi.CreateFailureKind`): the settings are NULL where the
+/// machine has some, or can't be read; there was no memory; the core's thread could not be
+/// started; the project's `create` failed; or the project routes an effect or a source twice.
+pub const CreateFailureKind = enum(u32) { settings = 0, memory = 1, threads = 2, project = 3, routes = 4 };
+
+/// Why a session failed (`uim.runtime.Failed.Reason`): the machine is broken, a bug and not a
+/// user error.
+pub const FailedReason = enum(u32) {
+    /// The app core and the machine disagree: a view that may not be
+    /// shown has no view below it, or a param is missing; or a view would
+    /// be one more than the machine's `max_depth` in a window's stack.
+    internal = 0,
+    /// A target that needs an open view was reached with none open.
+    no_view = 1,
+    /// More than `max_steps` steps without showing a view.
+    loop = 2,
+    /// An operation failed with an error that has no error route.
+    no_error_route = 3,
+};
+
 /// The most views a window's stack holds where the machine names no `max_depth`.
 pub const default_max_depth: usize = 8;
 
@@ -146,6 +166,14 @@ pub const Machine = struct {
     /// of `languages`. The header has an id `<P>_TEXT_<name>` for each and
     /// `<p>_text(language, id)`.
     texts: type = struct {},
+    /// The app's words for why its core could not be made and why its session failed, in each
+    /// of `languages`: a type that declares `pub fn created(kind: CreateFailureKind, language:
+    /// Language) []const u8` and `pub fn failed(reason: FailedReason, language: Language)
+    /// []const u8`, each a sentence that is not empty for every case in every language. A
+    /// machine that names languages names it; one with no language names none, and its shell
+    /// shows the sentences for the log. The header has `<prefix>_create_failure_text(language,
+    /// kind)` and `<prefix>_failed_text(language, reason)` for it.
+    core_failures: ?type = null,
     /// The type of the settings a shell creates a core with, a struct. The
     /// C ABI hands them to the project's `create`; the runtime never reads them.
     settings: ?type = null,

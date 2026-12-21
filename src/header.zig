@@ -352,7 +352,10 @@ const intro =
     \\ * $p_<Enum>_text(language, value) its text, NULL for a value that is no
     \\ * case or no language; $p_<Union>_<word>(language, tag) the same for a
     \\ * union. An enum or a union has a word per public function of its type
-    \\ * that takes a case and a language and returns a string.
+    \\ * that takes a case and a language and returns a string. In a machine
+    \\ * with languages, $p_create_failure_text(language, kind) is the app's
+    \\ * sentence for why $p_create made no core, and
+    \\ * $p_failed_text(language, reason) for why a session failed.
     \\ *
     \\ * What the core is passed is checked: an id out of range, a string that
     \\ * is NULL or not UTF-8, an array that is NULL though its count is not 0,
@@ -582,6 +585,16 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
             }
             try h.w.writeAll("    default: return NULL;\n    }\n}\n\n");
         }
+    }
+    if (d.core_failures) |W| {
+        try h.fixed("/* Why $p_create made no core, in a language: the app's sentence for `why->kind`, or NULL\n" ++
+            " * for a value that is no kind and for no language. */\n");
+        try coreFailureWord(h, W, L, language, abi.CreateFailureKind, "created", "create_failure_text", //
+            "create_failure_kind", "CREATE_FAILURE");
+        try h.fixed("/* Why the session failed, in a language: the app's sentence for the reason of a\n" ++
+            " * $p_failed, or NULL for a value that is no reason and for no language. */\n");
+        try coreFailureWord(h, W, L, language, rt_mod.Failed.Reason, "failed", "failed_text", //
+            "failed_reason", "FAILED");
     }
     inline for (d.views) |v| {
         const name = comptime ident(@tagName(v.name));
@@ -815,6 +828,34 @@ fn postedBy(comptime d: anytype, comptime kind: anytype) ?[]const u8 {
         if (std.mem.eql(u8, @tagName(posted), @tagName(kind))) return @tagName(s.name);
     };
     return null;
+}
+
+/// Writes `$p_<function>(language, value)`, the word `name` of the core's failures `W` for each
+/// case of the library's enum `E`, whose C type is `$p_<c_enum>` and whose cases are
+/// `$P_<c_case>_<CASE>`, in each of the languages `L`, as the words of an enum are written.
+fn coreFailureWord(
+    h: Header,
+    comptime W: type,
+    comptime L: type,
+    comptime language: []const u8,
+    comptime E: type,
+    comptime name: []const u8,
+    comptime function: []const u8,
+    comptime c_enum: []const u8,
+    comptime c_case: []const u8,
+) Writer.Error!void {
+    try h.fixed("static inline const char *$p_" ++ function ++ "($p_" ++ language ++ " language, $p_" ++ c_enum ++
+        " value) {\n    switch (language) {\n");
+    inline for (@typeInfo(L).@"enum".field_names) |in| {
+        try h.fixed("    case $P_" ++ language ++ "_" ++ comptime ident(in) ++ ":\n        switch (value) {\n");
+        inline for (@typeInfo(E).@"enum".field_names) |case| {
+            try h.fixed("        case $P_" ++ c_case ++ "_" ++ comptime upperOf(case) ++ ": return ");
+            try stringLiteral(comptime @field(W, name)(@field(E, case), @field(L, in)), h.w);
+            try h.w.writeAll(";\n");
+        }
+        try h.w.writeAll("        default: return NULL;\n        }\n");
+    }
+    try h.w.writeAll("    default: return NULL;\n    }\n}\n\n");
 }
 
 /// The enums and the unions of `types` that declare a word in the languages `L`.
@@ -1256,6 +1297,10 @@ fn checkNames(comptime M: type, comptime types: Types) void {
         lower.add("text", "the texts");
     }
     for (texts) |name| upper.add("TEXT_" ++ ident(name), "the text " ++ name);
+    if (d.core_failures != null) {
+        lower.add("create_failure_text", "the words of the core's failures");
+        lower.add("failed_text", "the words of the core's failures");
+    }
     const L = d.languages;
     for (types.enums) |T| {
         lower.add(cName(S, T), "the type " ++ @typeName(T));

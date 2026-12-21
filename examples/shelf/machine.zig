@@ -40,6 +40,25 @@ pub const ShelfModel = struct {
 /// The one language the shelf speaks.
 pub const Language = enum { english };
 
+/// Why the shelf can't start, and why it stopped, in each language.
+pub const CoreFailures = struct {
+    pub fn created(kind: uim.abi.CreateFailureKind, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (kind) {
+                .settings, .project => "The shelf's folder can't be opened.",
+                .memory => "There is not enough memory to start the shelf.",
+                .threads, .routes => "The shelf is put together wrongly.",
+            },
+        };
+    }
+
+    pub fn failed(_: uim.runtime.Failed.Reason, language: Language) []const u8 {
+        return switch (language) {
+            .english => "The shelf stopped working.",
+        };
+    }
+};
+
 /// The fields of the form of a new book.
 pub const BookFields = struct {
     title: ?[]const u8 = null,
@@ -71,6 +90,7 @@ pub const machine: uim.Machine = .{
     .state = State,
     .settings = Settings,
     .languages = Language,
+    .core_failures = CoreFailures,
     .conditions = &.{
         .{ .name = .unloaded, .reads = &.{.state(.loaded)} },
         .{ .name = .addable, .reads = &.{.state(.loaded)}, .why = NotAddable },

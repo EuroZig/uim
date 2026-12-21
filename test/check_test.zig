@@ -1224,9 +1224,22 @@ fn TextsOf(comptime german_cut: []const u8) type {
     };
 }
 
+/// The words of the core's failures in the languages `L`: each case's name.
+fn FailuresIn(comptime L: type) type {
+    return struct {
+        pub fn created(kind: uim.abi.CreateFailureKind, _: L) []const u8 {
+            return @tagName(kind);
+        }
+        pub fn failed(reason: uim.runtime.Failed.Reason, _: L) []const u8 {
+            return @tagName(reason);
+        }
+    };
+}
+
 test "a text is a field of the texts, which give it in each language as UTF-8" {
     comptime var machine = machineOf(&.{home(&.{})}, &.{});
     machine.languages = Language;
+    machine.core_failures = FailuresIn(Language);
     machine.texts = TextsOf("Arbeite\u{2026}");
     try expectFine(machine);
 
@@ -1283,6 +1296,7 @@ test "a text is a field of the texts, which give it in each language as UTF-8" {
     // A machine of one language names an enum of one case.
     const One = enum { english };
     machine.languages = One;
+    machine.core_failures = FailuresIn(One);
     machine.texts = struct {
         save: []const u8,
 
@@ -1328,6 +1342,72 @@ test "a word of an enum's case is a function of the case and the language, check
     );
 }
 
+test "a machine with languages words every kind and reason of the core's failures in every language" {
+    const machine = withEnum(Said);
+    try expectFine(machine);
+
+    // A machine with languages names the words, and one with none names none.
+    comptime var unsaid = machine;
+    unsaid.core_failures = null;
+    try expectProblem(
+        unsaid,
+        "core_failures: a machine that names its languages words why its core could not be made and why it " ++
+            "failed: a type that declares `created` and `failed`",
+    );
+    comptime var silent = machineOf(&.{home(&.{})}, &.{});
+    silent.core_failures = FailuresIn(enum {});
+    try expectProblem(
+        silent,
+        "core_failures: a machine with no language words no failure: its shell shows the sentences for the log",
+    );
+
+    // Each is declared, takes the case and the language, and is a sentence in every language.
+    comptime var wrong = machine;
+    wrong.core_failures = struct {
+        pub fn created(kind: uim.abi.CreateFailureKind, _: Language) []const u8 {
+            return @tagName(kind);
+        }
+    };
+    try expectProblem(
+        wrong,
+        "core_failures: the words of the core's failures declare `pub fn failed(reason: " ++
+            "uim.runtime.Failed.Reason, language: " ++ @typeName(Language) ++ ") []const u8`",
+    );
+    const NoLanguage = struct {
+        pub fn created(kind: uim.abi.CreateFailureKind) []const u8 {
+            return @tagName(kind);
+        }
+        pub fn failed(reason: uim.runtime.Failed.Reason, _: Language) []const u8 {
+            return @tagName(reason);
+        }
+    };
+    wrong.core_failures = NoLanguage;
+    try expectProblem(
+        wrong,
+        "core_failures.created: a word of the core's failures is `pub fn created(kind: " ++
+            "uim.abi.CreateFailureKind, language: " ++ @typeName(Language) ++ ") []const u8`, not a " ++
+            @typeName(@TypeOf(NoLanguage.created)),
+    );
+    wrong.core_failures = struct {
+        pub fn created(kind: uim.abi.CreateFailureKind, _: Language) []const u8 {
+            return @tagName(kind);
+        }
+        pub fn failed(reason: uim.runtime.Failed.Reason, language: Language) []const u8 {
+            return if (reason == .loop and language == .german) "" else @tagName(reason);
+        }
+    };
+    try expectProblem(wrong, "core_failures.failed: of loop in german: the sentence is empty");
+    wrong.core_failures = struct {
+        pub fn created(kind: uim.abi.CreateFailureKind, _: Language) []const u8 {
+            return if (kind == .routes) "\xff" else @tagName(kind);
+        }
+        pub fn failed(reason: uim.runtime.Failed.Reason, _: Language) []const u8 {
+            return @tagName(reason);
+        }
+    };
+    try expectProblem(wrong, "core_failures.created: of routes in english: the text is not UTF-8");
+}
+
 /// Tagged unions with a text, one right and one wrong.
 pub const Answer = union(enum) {
     yes,
@@ -1353,6 +1433,7 @@ fn withEnum(comptime E: type) Machine {
     const Model = struct { said: ?[]const E = null };
     comptime var machine = machineOf(&.{.{ .name = .Home, .kind = .main, .view_model = Model }}, &.{});
     machine.languages = Language;
+    machine.core_failures = FailuresIn(Language);
     return machine;
 }
 
@@ -1439,6 +1520,7 @@ test "every word of a form's field takes the language and is a text, and one oth
 fn withForm(comptime F: type) Machine {
     comptime var machine = machineOf(&.{.{ .name = .Home, .kind = .main, .form = .Note }}, &.{});
     machine.languages = Language;
+    machine.core_failures = FailuresIn(Language);
     machine.forms = &.{.{ .name = .Note, .type = F }};
     return machine;
 }

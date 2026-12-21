@@ -36,8 +36,9 @@ Zig value of the type `uim.Machine`, and the types of everything it describes ar
 types ([ui-machine-format.md](ui-machine-format.md) is the whole format).
 
 The types come first. `State` is what the conditions read, `ShelfModel` what a shell draws,
-`Language` the one language the shelf speaks, `BookFields` the form of a new book, with a label
-for each field in each language, and the two enums the reasons a condition gives when an action
+`Language` the one language the shelf speaks, `CoreFailures` its sentences for why it can't start
+and why it stopped, `BookFields` the form of a new book, with a label for each field in each
+language, and the two enums the reasons a condition gives when an action
 is withheld:
 
 <!-- shelf: machine.zig types -->
@@ -75,6 +76,25 @@ pub const ShelfModel = struct {
 
 /// The one language the shelf speaks.
 pub const Language = enum { english };
+
+/// Why the shelf can't start, and why it stopped, in each language.
+pub const CoreFailures = struct {
+    pub fn created(kind: uim.abi.CreateFailureKind, language: Language) []const u8 {
+        return switch (language) {
+            .english => switch (kind) {
+                .settings, .project => "The shelf's folder can't be opened.",
+                .memory => "There is not enough memory to start the shelf.",
+                .threads, .routes => "The shelf is put together wrongly.",
+            },
+        };
+    }
+
+    pub fn failed(_: uim.runtime.Failed.Reason, language: Language) []const u8 {
+        return switch (language) {
+            .english => "The shelf stopped working.",
+        };
+    }
+};
 
 /// The fields of the form of a new book.
 pub const BookFields = struct {
@@ -115,6 +135,7 @@ pub const machine: uim.Machine = .{
     .state = State,
     .settings = Settings,
     .languages = Language,
+    .core_failures = CoreFailures,
     .conditions = &.{
         .{ .name = .unloaded, .reads = &.{.state(.loaded)} },
         .{ .name = .addable, .reads = &.{.state(.loaded)}, .why = NotAddable },
@@ -573,7 +594,7 @@ actions the window takes, and the calls in flight with what they are doing:
             },
             .failed => |f| {
                 s.over = true;
-                s.print("The app failed: {s}\n", .{f.cause});
+                s.print("{s} ({s})\n", .{ shelf.CoreFailures.failed(f.reason, .english), f.cause });
             },
         }
     }
@@ -842,7 +863,8 @@ otherwise than the shell in Zig is four things.
 
 **It creates the core with settings, then starts it with the callbacks**, whose context can be the
 object that owns the core. Where it makes no core, `shelf_create` returns `NULL` and says why in
-the `shelf_create_failure` the shell passes: a kind the shell words, and a sentence for a log.
+the `shelf_create_failure` the shell passes: a kind, whose sentence for a person the machine's
+`core_failures` gives as `shelf_create_failure_text(language, kind)`, and a sentence for a log.
 Every message function returns the number of its message, as the host's do. The C ABI has no
 driver, so this shell waits on its own: `wait_for` waits, under a lock of the shell's, for the
 event that answers that number in `event->answers`, and for the calls in flight to end:
@@ -852,12 +874,8 @@ event that answers that number in `event->answers`, and for the calls in flight 
     settings.folder = argv[1];
     core = shelf_create(&settings, &why);
     if (core == NULL) {
-        /* The kind is what a person is told; the text, for a log, says more. */
-        if (why.kind == SHELF_CREATE_FAILURE_PROJECT) {
-            fprintf(stderr, "The folder %s can't be opened (%s).\n", argv[1], why.text);
-        } else {
-            fprintf(stderr, "The shelf can't start: %s\n", why.text);
-        }
+        /* The app's sentence for the kind is what a person is told; the text, for a log, says more. */
+        fprintf(stderr, "%s (%s)\n", shelf_create_failure_text(SHELF_Language_english, why.kind), why.text);
         return 1;
     }
     /* No effect, stop or run of the shell's: the core runs every effect itself. */
@@ -929,7 +947,7 @@ static void on_event(void *ctx, const shelf_event *event) {
         break;
     case SHELF_EVENT_FAILED:
         s->over = 1;
-        printf("The app failed: %s\n", event->failed->cause);
+        printf("%s (%s)\n", shelf_failed_text(SHELF_Language_english, event->failed->reason), event->failed->cause);
         break;
     }
     fflush(stdout);

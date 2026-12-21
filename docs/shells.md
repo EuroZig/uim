@@ -55,8 +55,9 @@ with the same steps ([getting-started.md](getting-started.md), section 4).
   `_THREADS` where the core's thread could not be started, `_PROJECT` where the project's `create`
   failed and `_ROUTES` where the project routes an effect or a source twice; and its `text`, a
   sentence for a log that names the field, the project's error or what is routed twice. Show it as
-  the platform shows an app that can't start, with a sentence of the app's for each kind and the
-  `text` for a kind the shell doesn't know, and write the `text` to the platform's log.
+  the platform shows an app that can't start, with the app's sentence for the kind in the
+  person's language, `app_create_failure_text(language, why.kind)`, and write the `text` to the
+  platform's log. A machine with no language has no such function: show the `text`.
 - [ ] **Record**, where the log is kept (section 14), `app_record(core, on_line, ctx)`, before
   the start.
 - [ ] **Start**, `app_start(core, on_event, on_effect, on_effect_stop, on_run, ctx)`: the
@@ -97,8 +98,10 @@ with the same steps ([getting-started.md](getting-started.md), section 4).
 - [ ] **What an event answers** is in `event->answers`: the number of the message, which message it
   was and who sent it. A shell that draws needs none of it; one that waits for what its own
   message led to, as a test does, reads it (architecture.md, section 6.3).
-- [ ] **`APP_EVENT_FAILED` ends the session.** Show the cause as the platform shows a crash, and
-  destroy the core.
+- [ ] **`APP_EVENT_FAILED` ends the session.** Show it as the platform shows a crash, with the
+  app's sentence for the reason in the person's language, `app_failed_text(language, reason)`,
+  write the `cause` to the platform's log, and destroy the core. A machine with no language has
+  no such function: show the `cause`.
 
 ## 5. Windows
 
@@ -250,8 +253,11 @@ becoming active again or a change the platform watches (ui-machine-format.md, se
   of its window. Where the person cancels it, the quit is withdrawn and `withdrawn` grows by one.
   A shell that asked the platform to wait for the quit answers it no where `withdrawn` grew since
   it asked.
-- [ ] **The app waits**: `APP_QUIT_WAITING` while the quit waits for the calls in flight. Draw it as
-  a blocking call with nothing to cancel.
+- [ ] **The app waits**: `APP_QUIT_WAITING` while the quit waits for the calls in flight. Cover the
+  windows with what it waits for: under a heading of the app's, a text of the machine, a row for
+  each entry of `running` that has a `doing`, its `doing` and its own progress,
+  `app_progress_<Effect>(running)` or `app_progress_as_<Type>(running)`, as the calls in flight
+  are drawn (section 9), and nothing to cancel. An entry with no `doing` has no row.
 - [ ] **`APP_EVENT_FINISHED`** ends the session: answer the platform's quit yes, and destroy the
   core with `app_destroy`, from the shell's own thread and not from a callback.
 

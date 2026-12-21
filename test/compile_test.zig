@@ -270,11 +270,22 @@ const Note = struct {
 /// The one language of a machine.
 const English = enum { english };
 
+/// The words of the core's failures in English.
+const EnglishFailures = struct {
+    pub fn created(kind: uim.abi.CreateFailureKind, _: English) []const u8 {
+        return @tagName(kind);
+    }
+    pub fn failed(reason: uim.runtime.Failed.Reason, _: English) []const u8 {
+        return @tagName(reason);
+    }
+};
+
 test "a form's fields as an enum, and the label of each field of a form that declares labels" {
     const F = uim.Compiled(.{
         .start = .to(.Home),
         .state = struct {},
         .languages = English,
+        .core_failures = EnglishFailures,
         .forms = &.{
             .{ .name = .Note, .type = Note },
             .{ .name = .Plain, .type = struct { title: ?[]const u8 = null } },

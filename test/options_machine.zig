@@ -18,9 +18,20 @@ pub const Texts = struct {
     }
 };
 
+/// Why the app can't start, and why it stopped.
+pub const Failures = struct {
+    pub fn created(_: uim.abi.CreateFailureKind, _: Language) []const u8 {
+        return "The app can't start.";
+    }
+    pub fn failed(_: uim.runtime.Failed.Reason, _: Language) []const u8 {
+        return "The app stopped working.";
+    }
+};
+
 pub const machine: uim.Machine = .{
     .start = .to(.Home),
     .languages = Language,
+    .core_failures = Failures,
     .texts = Texts,
     .state = struct {},
     .views = &.{

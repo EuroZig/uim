@@ -85,6 +85,9 @@
 //!    `fn (std.meta.FieldEnum(F), Language) []const u8`, and it labels every
 //!    field with a text that is not empty in every language; every other word
 //!    (`fieldWordsOf`) is a text for every field in every language.
+//! 7. A machine with languages words the core's failures (`coreFailures`):
+//!    `created` and `failed` take the library's case and the language, and
+//!    give a sentence that is not empty; one without languages names none.
 //!
 //! `reaching` finds, by following targets the same way, which actions can
 //! lead to each operation, and `errorsInto` which operations' error routes open
@@ -2439,6 +2442,54 @@ fn wordProblem(comptime Enum: type, comptime L: type) ?[]const u8 {
                 return say(@typeName(Enum) ++ "." ++ word, "of {s} in {s}: {s}", .{ value, language, p });
         }
     };
+    return null;
+}
+
+/// The first problem of the words of the core's failures of `d` (`def.Machine.core_failures`)
+/// in its languages, whose enum `texts` checked, or null: a machine with languages names them
+/// and one without names none; `created` and `failed` are declared, take the case and the
+/// language, and are a text that is not empty for every case in every language.
+pub fn coreFailures(comptime d: def.Machine) ?[]const u8 {
+    const W = d.core_failures;
+    const L = d.languages;
+    const spoken = @typeInfo(L).@"enum".field_names.len != 0;
+    const Words = W orelse return if (spoken) say(
+        "core_failures",
+        "a machine that names its languages words why its core could not be made and why it failed: " ++
+            "a type that declares `created` and `failed`",
+        .{},
+    ) else null;
+    if (!spoken) return say(
+        "core_failures",
+        "a machine with no language words no failure: its shell shows the sentences for the log",
+        .{},
+    );
+    for ([_]struct { []const u8, type }{
+        .{ "created", def.CreateFailureKind },
+        .{ "failed", def.FailedReason },
+    }) |pair| {
+        const name, const E = pair;
+        const at = "core_failures." ++ name;
+        const case = if (E == def.CreateFailureKind)
+            "kind: uim.abi.CreateFailureKind"
+        else
+            "reason: uim.runtime.Failed.Reason";
+        if (!@hasDecl(Words, name)) return say(
+            "core_failures",
+            "the words of the core's failures declare `pub fn {s}({s}, language: {s}) []const u8`",
+            .{ name, case, @typeName(L) },
+        );
+        if (@TypeOf(@field(Words, name)) != fn (E, L) []const u8) return say(
+            at,
+            "a word of the core's failures is `pub fn {s}({s}, language: {s}) []const u8`, not a {s}",
+            .{ name, case, @typeName(L), @typeName(@TypeOf(@field(Words, name))) },
+        );
+        for (@typeInfo(E).@"enum".field_names) |value| for (@typeInfo(L).@"enum".field_names) |language| {
+            const text = @field(Words, name)(@field(E, value), @field(L, language));
+            if (text.len == 0) return say(at, "of {s} in {s}: the sentence is empty", .{ value, language });
+            if (textProblem(text)) |p| return say(at, "of {s} in {s}: {s}", .{ value, language, p });
+        };
+    }
     return null;
 }
 

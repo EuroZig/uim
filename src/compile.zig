@@ -988,6 +988,7 @@ pub fn Compiled(comptime d: def.Machine) type {
             if (shape_problem) |p| break :blk p;
             if (texts_problem) |p| break :blk p;
             if (words_problem) |p| break :blk p;
+            if (failures_problem) |p| break :blk p;
             if (secret_problem) |p| break :blk p;
             break :blk unsaid_problem;
         };
@@ -1015,6 +1016,11 @@ pub fn Compiled(comptime d: def.Machine) type {
         const words_problem: ?[]const u8 = blk: {
             @setEvalBranchQuota(quota);
             break :blk check.fieldWords(d);
+        };
+
+        const failures_problem: ?[]const u8 = blk: {
+            @setEvalBranchQuota(quota);
+            break :blk check.coreFailures(d);
         };
 
         const secret_problem: ?[]const u8 = blk: {

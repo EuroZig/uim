@@ -51,6 +51,7 @@ pub const machine: uim.Machine = .{
     .notifications = &.{ … }, // the type of the data of each kind of notify
     .forms = &.{ … }, // the type of the fields of each form
     .languages = Language, // the languages the app speaks, an enum
+    .core_failures = CoreFailures, // why the core can't be made and why it failed, in each language
     .texts = Texts, // the app's constant words, with their table in each language
     .windows = &.{ … }, // the kinds of windows, each with its params, its state and its start
     .max_depth = 4, // the most views the stack of one window holds
@@ -138,6 +139,8 @@ pub const M = uim.Compiled(machine);
   its core from them (architecture.md, section 5.2)
 - `languages` (optional): The languages the app speaks, an enum, which a machine with texts or
   words names (section 1.3)
+- `core_failures` (with `languages`): The app's sentences for why its core could not be made
+  and why its session failed, in each language (section 1.3)
 - `texts` (optional): The type of the app's words that never change, a field each, with their
   table in each language (section 1.3)
 - `sometimes` (optional): What the app core's code states is sometimes so, each by its name,
@@ -304,6 +307,37 @@ pub const SortOrder = enum {
   `pub fn label(field: std.meta.FieldEnum(@This()), language: Language) []const u8`, the same
   idiom over the fields of the form, and other words by the same rule, such as a `placeholder`
   (section 8).
+- **Why the core could not be made, and why the session failed,** are the app's words too, in
+  `core_failures`, which a machine with languages names and one without names none. It is a
+  type that declares two words of the library's enums:
+
+  ```zig
+  pub const CoreFailures = struct {
+      pub fn created(kind: uim.abi.CreateFailureKind, language: Language) []const u8 {
+          return switch (language) {
+              .english => switch (kind) {
+                  .settings => "The settings could not be read.",
+                  .memory => "There is not enough memory to start.",
+                  .threads => "The work in the background could not start.",
+                  .project => "The app could not be set up with its settings.",
+                  .routes => "The app is put together wrongly.",
+              },
+              .german => switch (kind) { … },
+          };
+      }
+
+      pub fn failed(reason: uim.runtime.Failed.Reason, language: Language) []const u8 { … }
+  };
+  ```
+
+  Each is a `switch` over the library's enum, so a kind or a reason the library adds doesn't
+  compile until the app words it, and each gives a sentence that is not empty for every case in
+  every language. The header has `<p>_create_failure_text(language, kind)`, the sentence for
+  the `kind` of a `<p>_create_failure`, and `<p>_failed_text(language, reason)`, the sentence
+  for the `reason` of a `<p>_failed`, each `NULL` for a value that is no case or no language,
+  which a shell reads with no core. The `text` of the one and the `cause` of the other stay the
+  sentences for a log. A machine with no language has neither function, and its shell shows
+  `text` and `cause`.
 - **A text with values in it** is a function of the app core, and a view model carries its
   result: the header has no template, and a shell substitutes nothing.
 - **What a call in flight is doing** is the `doing` of its entry in the event's `running`,
@@ -2341,6 +2375,11 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   not UTF-8 or holds a zero byte in a language, or another word of a field is not UTF-8 or
   holds a zero byte in a language (section 8), such as `forms.Note.label: of body in german:
   the label is empty; a form that declares labels labels every field`.
+- A machine with languages names no `core_failures`, or one without names it; its `created` or
+  its `failed` is missing or is not `fn (uim.abi.CreateFailureKind, Language) []const u8` or
+  `fn (uim.runtime.Failed.Reason, Language) []const u8`; or its sentence for a case is empty,
+  not UTF-8 or holds a zero byte in a language (section 1.3), such as
+  `core_failures.failed: of loop in german: the sentence is empty`.
 - A type of the machine named `Secret`, among the types that cross and the types they hold, is
   not `uim.Secret`, whose C name `<prefix>_Secret` tells a shell that a field is secret
   (section 8), such as `forms.Login: the type app.Secret is named as uim.Secret, whose C name

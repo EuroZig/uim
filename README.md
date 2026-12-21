@@ -175,7 +175,8 @@ The API of each part is described at the top of its file and on its declarations
   word of each case of an enum or a union, its `text` and every other function of the type that
   takes the case and the language and returns a string, each word of each field of a form, its
   `label` and every other function of its fields type that takes the field and the language and
-  returns a string, each in a language, an id
+  returns a string, each in a language, the app's sentences for why a core was not made and why
+  a session failed, an id
   for each reason of each condition, and `<prefix>_Secret`, by which a shell knows a secret field;
   each struct, field, enum, case and word with the doc comment of its source, which
   `src/docs.zig` reads and `src/doc_files.zig` finds the files of, for it and `uim-page`

@@ -98,6 +98,7 @@ const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const Io = std.Io;
 const cabi = @import("cabi.zig");
+const def = @import("def.zig");
 const m = @import("machine.zig");
 const count = m.count;
 const host_mod = @import("host.zig");
@@ -158,10 +159,11 @@ pub const Mode = enum(u32) { blocking = 0, detached = 1, concurrent = 2 };
 /// Which part of a quit the app is in: none, deciding, or waiting for the calls that run.
 pub const Quit = rt_mod.Quit;
 
-/// Why `create` made no core, which a shell words for a person: the settings are NULL where the
-/// machine has some, or can't be read; there was no memory; the core's thread could not be
-/// started; the project's `create` failed; or the project routes an effect or a source twice.
-pub const CreateFailureKind = enum(u32) { settings = 0, memory = 1, threads = 2, project = 3, routes = 4 };
+/// Why `create` made no core, which the project words for a person (`uim.Machine.core_failures`):
+/// the settings are NULL where the machine has some, or can't be read; there was no memory; the
+/// core's thread could not be started; the project's `create` failed; or the project routes an
+/// effect or a source twice.
+pub const CreateFailureKind = def.CreateFailureKind;
 
 /// Why `create` made no core, in the shell's memory: `kind`, and `text`, a sentence for a log in
 /// UTF-8 that ends with a zero byte, cut where a character begins when it is longer. A shell that

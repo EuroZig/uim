@@ -2255,8 +2255,9 @@ settings, which the shell fills, and the project's `create` gets the settings. T
 holds no environment on any platform, so a child process started through it gets only the
 `environ_map` the project passes, and a project names its program by a path.
 Where `app_create` makes no core it returns `NULL` and writes why to an `app_create_failure` of
-the shell's, where the shell passes one: a kind, which the shell words for a person as the
-platform shows an app that can't start, and a sentence for its log. The Zig API answers with its
+the shell's, where the shell passes one: a kind, whose sentence for a person the app words
+(`Machine.core_failures`) and the shell reads with `app_create_failure_text(language, kind)` to
+show as the platform shows an app that can't start, and a sentence for its log. The Zig API answers with its
 errors: `Host.create` and the project's `create` keep theirs, and the C `create` makes each a
 kind: an unreadable setting with what the reader says of it, no memory, no thread, the project's
 error by its name, and the effect or source that `Options.twice` names.
@@ -2461,7 +2462,7 @@ typedef enum app_create_failure_kind {
     APP_CREATE_FAILURE_PROJECT = 3, APP_CREATE_FAILURE_ROUTES = 4
 } app_create_failure_kind;
 typedef struct app_create_failure {
-    app_create_failure_kind kind;  // what a shell words for a person
+    app_create_failure_kind kind;  // app_create_failure_text words it for a person
     char text[256];                // a sentence for a log, ending with a zero, cut where a character begins
 } app_create_failure;
 
@@ -2615,6 +2616,9 @@ static inline const char *app_text(app_Language language, app_text_id text);
 static inline const char *app_SortOrder_text(app_Language language, app_SortOrder value);
 /* and one per other word of the enum */
 static inline const char *app_SortOrder_help(app_Language language, app_SortOrder value);
+/* The app's sentences for the library's failures: NULL for a value that is no case or no language */
+static inline const char *app_create_failure_text(app_Language language, app_create_failure_kind value);
+static inline const char *app_failed_text(app_Language language, app_failed_reason value);
 ```
 
 - **Layout.** A string is UTF-8 and ends with a zero byte. An array is a pointer `x` and a count
@@ -2823,7 +2827,11 @@ static inline const char *app_SortOrder_help(app_Language language, app_SortOrde
   `app_<Form>_label(language, field)`, which returns the label of the field and `NULL` for a
   value that is no field or no language, and so every other public function of the type that
   takes the field and the language and returns a `[]const u8`, such as `placeholder`, gets
-  `app_<Form>_<word>(language, field)`. A literal holds printable ASCII as it is,
+  `app_<Form>_<word>(language, field)`. A machine with languages words the library's own
+  failures in `core_failures`, and gets `app_create_failure_text(language, kind)`, its sentence
+  for why `app_create` made no core, and `app_failed_text(language, reason)`, its sentence for
+  why the session failed, each a `switch` per language over the library's enum, `NULL` for a
+  value that is no case or no language, read with no core. A literal holds printable ASCII as it is,
   escapes `"`, `\` and `?` (no trigraph), writes a newline as `\n` and every other byte, UTF-8
   among them, as a three-digit octal escape, which can't run into the character after it, as a
   hex escape can. A text with values in it is

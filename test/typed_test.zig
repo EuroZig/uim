@@ -628,10 +628,19 @@ test "a machine of one language has an enum of one case, and one without words h
             return .{ .save = "Save" };
         }
     };
+    const Failures = struct {
+        pub fn created(_: abi.CreateFailureKind, _: Language) []const u8 {
+            return "Can't start";
+        }
+        pub fn failed(_: uim.runtime.Failed.Reason, _: Language) []const u8 {
+            return "Stopped";
+        }
+    };
     const one: uim.Machine = .{
         .start = .to(.Home),
         .state = struct {},
         .languages = Language,
+        .core_failures = Failures,
         .texts = Texts,
         .views = &.{.{ .name = .Home, .kind = .main }},
     };
@@ -641,6 +650,9 @@ test "a machine of one language has an enum of one case, and one without words h
     try expect(std.mem.indexOf(u8, out.written(), "    O_Language_english = 0,\n} o_Language;") != null);
     try expect(std.mem.indexOf(u8, out.written(), "    O_TEXT_save = 0,\n} o_text_id;") != null);
     try expect(std.mem.indexOf(u8, out.written(), "o_text(o_Language language, o_text_id text)") != null);
+    try expect(std.mem.indexOf(u8, out.written(), "o_create_failure_text(o_Language language, " ++
+        "o_create_failure_kind value)") != null);
+    try expect(std.mem.indexOf(u8, out.written(), "o_failed_text(o_Language language, o_failed_reason value)") != null);
 
     const none: uim.Machine = .{
         .start = .to(.Home),
@@ -652,6 +664,34 @@ test "a machine of one language has an enum of one case, and one without words h
     try expect(std.mem.indexOf(u8, out.written(), "Language {") == null);
     try expect(std.mem.indexOf(u8, out.written(), "o_text_id") == null);
     try expect(std.mem.indexOf(u8, out.written(), "*o_text(") == null);
+    try expect(std.mem.indexOf(u8, out.written(), "*o_create_failure_text(") == null);
+    try expect(std.mem.indexOf(u8, out.written(), "*o_failed_text(") == null);
+}
+
+test "the header has the app's sentence for each kind of a core not made and each reason of a failure" {
+    const en = h.T_Language_english;
+    const de = h.T_Language_german;
+    // Every kind and every reason in each language, as the machine words it, read with no core.
+    inline for (.{ .english, .german }, .{ en, de }) |language, c| {
+        inline for (@typeInfo(abi.CreateFailureKind).@"enum".field_names) |kind| try expectEqualStrings(
+            t.Failures.created(@field(abi.CreateFailureKind, kind), language),
+            std.mem.span(h.t_create_failure_text(c, @backingInt(@field(abi.CreateFailureKind, kind)))),
+        );
+        inline for (@typeInfo(uim.runtime.Failed.Reason).@"enum".field_names) |reason| try expectEqualStrings(
+            t.Failures.failed(@field(uim.runtime.Failed.Reason, reason), language),
+            std.mem.span(h.t_failed_text(c, @backingInt(@field(uim.runtime.Failed.Reason, reason)))),
+        );
+    }
+    try expectEqualStrings("Zum Starten fehlt Arbeitsspeicher.", std.mem.span(h.t_create_failure_text(
+        de,
+        h.T_CREATE_FAILURE_MEMORY,
+    )));
+    try expectEqualStrings("The app went round in circles.", std.mem.span(h.t_failed_text(en, h.T_FAILED_LOOP)));
+    // NULL for a value that is no kind or no reason, and for one that is no language.
+    try expectEqual(null, h.t_create_failure_text(en, 99));
+    try expectEqual(null, h.t_create_failure_text(2, h.T_CREATE_FAILURE_SETTINGS));
+    try expectEqual(null, h.t_failed_text(de, 99));
+    try expectEqual(null, h.t_failed_text(2, h.T_FAILED_INTERNAL));
 }
 
 test "the header has every word of an enum and of a union, and no other function of theirs" {
@@ -742,6 +782,7 @@ test "the header has the label of each field of a form that declares labels" {
         .start = .to(.Home),
         .state = struct {},
         .languages = t.Language,
+        .core_failures = t.Failures,
         .forms = &.{.{ .name = .Plain, .type = Plain }},
         .views = &.{.{ .name = .Home, .kind = .main, .form = .Plain }},
     });

@@ -15,10 +15,20 @@ const Shape = union(enum) {
     }
 };
 
+const Failures = struct {
+    pub fn created(kind: uim.abi.CreateFailureKind, _: Language) []const u8 {
+        return @tagName(kind);
+    }
+    pub fn failed(reason: uim.runtime.Failed.Reason, _: Language) []const u8 {
+        return @tagName(reason);
+    }
+};
+
 const machine: uim.Machine = .{
     .start = .to(.Home),
     .state = struct {},
     .languages = Language,
+    .core_failures = Failures,
     .views = &.{.{
         .name = .Home,
         .kind = .main,

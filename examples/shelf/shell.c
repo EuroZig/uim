@@ -80,7 +80,7 @@ static void on_event(void *ctx, const shelf_event *event) {
         break;
     case SHELF_EVENT_FAILED:
         s->over = 1;
-        printf("The app failed: %s\n", event->failed->cause);
+        printf("%s (%s)\n", shelf_failed_text(SHELF_Language_english, event->failed->reason), event->failed->cause);
         break;
     }
     fflush(stdout);
@@ -142,12 +142,8 @@ int main(int argc, char **argv) {
     settings.folder = argv[1];
     core = shelf_create(&settings, &why);
     if (core == NULL) {
-        /* The kind is what a person is told; the text, for a log, says more. */
-        if (why.kind == SHELF_CREATE_FAILURE_PROJECT) {
-            fprintf(stderr, "The folder %s can't be opened (%s).\n", argv[1], why.text);
-        } else {
-            fprintf(stderr, "The shelf can't start: %s\n", why.text);
-        }
+        /* The app's sentence for the kind is what a person is told; the text, for a log, says more. */
+        fprintf(stderr, "%s (%s)\n", shelf_create_failure_text(SHELF_Language_english, why.kind), why.text);
         return 1;
     }
     /* No effect, stop or run of the shell's: the core runs every effect itself. */
