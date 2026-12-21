@@ -653,6 +653,7 @@ pub fn Compiled(comptime d: def.Machine) type {
 
         /// The progress of a step of `op`: the data of the effect it reports for.
         pub fn StepProgress(comptime op: Operation) type {
+            @setEvalBranchQuota(quota);
             return UnionOf(EffectOf(op), listed(op), listedTypes(op, ProgressOf));
         }
 
