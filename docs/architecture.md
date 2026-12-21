@@ -1890,7 +1890,7 @@ on, so a replay refuses a log of another machine and says where it takes another
   whose check differs, if one does. A result, a failure or a progress report is put beside the
   effect it reports on, by the call's id and the step: the effect holds its outcome and the
   message of each report, and the step of the report names the effect. A value is kept as the
-  log writes it (`message_log.writeValue`) and a name as the machine's enum, so a step outlives
+  log writes it (`message_log.valueAlloc`) and a name as the machine's enum, so a step outlives
   the message. A replay that differs stops at its message, `follow.differed` naming it and the
   part, and so does a line that is no line of a log, `follow.unread`; the reader names the build
   that recorded the log. A log of another machine is refused before any message, with

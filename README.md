@@ -276,7 +276,9 @@ The API of each part is described at the top of its file and on its declarations
   fresh core, the times a source posted among them, refusing a log of another machine,
   replaying one of another build as one of the same, and stopping at the first message whose
   check differs, which holds of a refusal its reason and not its words; `messagesOnly` and `Reader.initMessages`
-  write and read the lines of messages without the first line, as the simulator does
+  write and read the lines of messages without the first line, as the simulator does;
+  `writeValue` writes a value as a log holds it, and `valueAlloc` writes it into memory, failing
+  only where memory ran out, so `uim.must` takes it
 - `src/outline.zig`: `Outline(M)`, a compiled machine listed at compile time, of names and
   indices alone: a node for each kind of window, view, route, operation, effect, task and
   source, an edge for each target of the tables, from the node of its place to the nodes it

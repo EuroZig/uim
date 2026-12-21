@@ -150,6 +150,17 @@ pub fn writeValue(jw: *Stringify, value: anytype) Stringify.Error!void {
     }
 }
 
+/// `value` as `writeValue` writes it, in memory of `gpa` that the caller owns.
+/// A write into memory fails only where memory ran out, so this fails with
+/// nothing else, and `must` takes it.
+pub fn valueAlloc(gpa: Allocator, value: anytype) Allocator.Error![]u8 {
+    var out: Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var jw: Stringify = .{ .writer = &out.writer };
+    writeValue(&jw, value) catch return error.OutOfMemory;
+    return out.toOwnedSlice();
+}
+
 /// The value of `T`, a type of a machine, that the JSON `json` holds as
 /// `writeValue` writes it, in `a`. A type of which there is no value, such
 /// as the enum of the tasks of a machine without tasks, holds none. A field
@@ -673,6 +684,20 @@ test "a text that is no UTF-8 is an array of its bytes, and reads back" {
     // A number that is no byte is none.
     const wide = try std.json.parseFromSliceLeaky(std.json.Value, a, "[300]", options);
     try std.testing.expectError(error.Overflow, valueOf([]const u8, a, wide));
+}
+
+test "a value is written into memory the caller owns, and a failed allocation is out of memory" {
+    const Named = struct { path: []const u8, kind: union(enum) { file: u8, none } };
+    const text = try valueAlloc(std.testing.allocator, Named{ .path = "a.txt", .kind = .{ .file = 3 } });
+    defer std.testing.allocator.free(text);
+    try std.testing.expectEqualStrings(
+        \\{"path":"a.txt","kind":{"file":3}}
+    , text);
+    var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
+    try std.testing.expectError(error.OutOfMemory, valueAlloc(failing.allocator(), Named{
+        .path = "a.txt",
+        .kind = .none,
+    }));
 }
 
 test "an array is written as a slice of its items is, and reads back at its length alone" {

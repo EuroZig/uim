@@ -30,7 +30,6 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
-const Stringify = std.json.Stringify;
 const m = @import("machine.zig");
 const runtime = @import("runtime.zig");
 const message_log = @import("message_log.zig");
@@ -480,38 +479,24 @@ pub fn Follow(comptime M: type) type {
 
         /// `way` as JSON: an object of one member named for it, a call as what names it.
         fn wayJson(a: Allocator, way: Rt.Way) []const u8 {
-            var out: std.Io.Writer.Allocating = .init(a);
-            var jw: Stringify = .{ .writer = &out.writer };
-            written(switch (way) {
-                .made, .stepping, .released => |r| member(&jw, @tagName(way), .{
-                    .id = r.call.id,
-                    .op = r.call.op,
-                    .step = r.step,
-                    .effect = r.waitsFor(),
-                }),
-                inline else => |data, tag| member(&jw, @tagName(tag), data),
-            });
-            return out.written();
+            return switch (way) {
+                .made => |r| json(a, .{ .made = called(r) }),
+                .stepping => |r| json(a, .{ .stepping = called(r) }),
+                .released => |r| json(a, .{ .released = called(r) }),
+                else => json(a, way),
+            };
         }
 
-        fn member(jw: *Stringify, name: []const u8, value: anytype) Stringify.Error!void {
-            try jw.beginObject();
-            try jw.objectField(name);
-            try message_log.writeValue(jw, value);
-            try jw.endObject();
+        /// What names the call of `r`.
+        fn called(r: *const Rt.Request) Called {
+            return .{ .id = r.call.id, .op = r.call.op, .step = r.step, .effect = r.waitsFor() };
         }
+
+        const Called = struct { id: u64, op: M.Operation, step: u32, effect: ?M.Effect };
 
         /// `value` as JSON, as a log writes it, in `a`.
         fn json(a: Allocator, value: anytype) []const u8 {
-            var out: std.Io.Writer.Allocating = .init(a);
-            var jw: Stringify = .{ .writer = &out.writer };
-            written(message_log.writeValue(&jw, value));
-            return out.written();
-        }
-
-        /// A write into memory fails only where memory ran out.
-        fn written(result: Stringify.Error!void) void {
-            result catch @panic("out of memory");
+            return must(message_log.valueAlloc(a, value));
         }
     };
 }
