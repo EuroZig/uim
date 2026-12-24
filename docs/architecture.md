@@ -2919,7 +2919,10 @@ It says what the machine does while its call runs, whatever steps the call takes
   three load calls, and only the last result is applied; a load of another notebook, as another
   window makes it, runs beside them to its end. The calls of an operation without a subject are
   all of none, so a newer one replaces each older one. The app core hears of each replaced call
-  as the error `Superseded`, and the call takes no further step.
+  as the error `Superseded`, and the call takes no further step. One whose effect is in flight
+  is held until that effect ends; one whose effect the driver has not taken yet
+  (`takeStarted`), as when one message starts both calls, ends at once, and its effect is
+  handed to no executor.
 - **One outcome.** An operation ends once, with the outcome of its last step. Its mode, `then`,
   its error routes, the one slot and latest-wins are the operation's and read no step.
 - **One table.** The runtime keeps the calls in flight, each under its id with its operation,

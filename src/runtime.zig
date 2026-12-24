@@ -3335,6 +3335,11 @@ pub fn Runtime(comptime M: type) type {
             return out;
         }
 
+        /// Is the effect of the call `id` one the driver is yet to take (`takeStarted`)?
+        fn toHandOut(rt: *const Self, id: u64) bool {
+            return std.mem.indexOfScalar(u64, rt.started.items, id) != null;
+        }
+
         /// The calls of `started` from `from` on that still wait for an
         /// effect, each once, in `scratch`.
         fn startedSince(rt: *Self, from: usize) []const *const Request {
@@ -5280,8 +5285,9 @@ pub fn Runtime(comptime M: type) type {
         /// without a subject, every call is of none, so each older one does.
         /// One with an effect in flight is kept until that effect ends:
         /// a writer holds the turn of its subject until then, and the effect
-        /// the turn it takes. One whose step waits for that turn ends at once,
-        /// and with it its hold on its subject: true if one did.
+        /// the turn it takes. One whose step waits for that turn, or whose
+        /// effect the driver has not taken yet, ends at once, and with it its
+        /// hold on its subject: true if one did.
         fn replaceCalls(rt: *Self, op: M.Operation, newer: u64, subject: ?M.Subject) bool {
             const a = rt.scratch.allocator();
             var freed_subject = false;
@@ -5301,8 +5307,9 @@ pub fn Runtime(comptime M: type) type {
                 const cause = print(a, "call {d} replaced it", .{newer});
                 const superseded: OpError = .{ .name = .Superseded, .cause = cause };
                 rt.app.vtable.applyError(rt.app.ptr, &old.request.call, old, superseded);
-                // A step that waits for the turn of its effect has none in flight: it ends here.
-                if (old.turn == .begun and old.in_effect_turn != .waits) {
+                // A step that waits for the turn of its effect has none in flight, nor has one
+                // whose effect the driver has not taken yet (`takeStarted`): it ends here.
+                if (old.turn == .begun and old.in_effect_turn != .waits and !rt.toHandOut(old.request.call.id)) {
                     Always.at(
                         .replaced_call_has_an_effect_in_flight,
                         old.request.effect != null and old.request.step != 0,

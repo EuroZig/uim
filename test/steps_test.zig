@@ -332,6 +332,7 @@ test "a call a newer one replaced is told with what it kept, which goes when its
     try expectEqual(3, s.core.files);
     // A call replaced while it waited for its first step kept `.{}`, and goes at once.
     _ = s.rt.send(.pull, .{ .path = "a" }, null);
+    try expectStrings(&.{"3 Net.Fetch"}, s.asked());
     _ = s.rt.send(.pull, .{ .path = "a" }, null);
     try expectEqual(.waiting, s.rt.turnOf(4).?);
     _ = s.rt.send(.pull, .{ .path = "a" }, null);
@@ -797,4 +798,20 @@ test "a newer reader replaces an older one, and begins beside its effect in flig
     _ = s.ok(2, .{ .@"Disk.Scan" = .{ .files = 3 } });
     try expectEqual(3, s.core.files);
     try expectEqual(0, s.asked().len);
+}
+
+test "a call replaced before the driver took its effect ends at once, and its effect is handed to none" {
+    const s = try Session.create();
+    defer s.destroy();
+    // The second look replaces the first before the driver takes what the first asked for.
+    _ = s.rt.send(.look, .{ .path = "a" }, null);
+    _ = s.rt.send(.look, .{ .path = "a" }, null);
+    try expectStrings(&.{"2 Disk.Scan"}, s.asked());
+    try expectStrings(&.{"Op.Look 1 Superseded"}, s.core.told.items);
+    // No effect of it is in flight, and the runtime holds and waits for nothing of it.
+    try expect(!s.rt.holds(1) and !s.rt.awaits(1));
+    try expectEqual(null, s.rt.turnOf(1));
+    _ = s.ok(2, .{ .@"Disk.Scan" = .{ .files = 3 } });
+    try expectEqual(3, s.core.files);
+    try expectEqual(0, s.rt.calls(s.arena.allocator()).len);
 }
