@@ -2035,13 +2035,26 @@ fn Checker(comptime compiled: Types) type {
         fn windowReads(comptime c: Self, comptime reached: []const Places) ?[]const u8 {
             const reads = windowReadsOf(c.d, c.t, reached);
             for (reads) |read| if (read.problem) |p| return p;
-            for (reads) |read| {
-                const path = read.path;
-                // Every kind the variable is read in, wherever it is read.
-                var all: u64 = 0;
-                for (reads) |other| if (std.mem.eql(u8, other.path, path)) {
-                    all |= other.kinds;
+            // Every kind each variable is read in, wherever it is read: the variables are
+            // gathered in one pass, as a machine's conditions read few of them in many places.
+            var paths: [reads.len][]const u8 = undefined;
+            var kinds_of: [reads.len]u64 = undefined;
+            var variables = 0;
+            var variable_of: [reads.len]usize = undefined;
+            for (reads, &variable_of) |read, *of| {
+                of.* = for (paths[0..variables], 0..) |path, i| {
+                    if (std.mem.eql(u8, path, read.path)) break i;
+                } else new: {
+                    paths[variables] = read.path;
+                    kinds_of[variables] = 0;
+                    variables += 1;
+                    break :new variables - 1;
                 };
+                kinds_of[of.*] |= read.kinds;
+            }
+            for (reads, variable_of) |read, of| {
+                const path = read.path;
+                const all = kinds_of[of];
                 const T = windowFieldType(c.d, all, path) orelse return say(
                     read.at,
                     "it reads the window's {s}, which the state of no kind it stands in has",
