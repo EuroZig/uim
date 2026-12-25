@@ -149,6 +149,20 @@ test "every file of the library has its layer" {
     try std.testing.expectEqual(files.len, read.len);
 }
 
+test "an import of a `.zon` file is data of the file's own layer" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const found = try check.violations(arena.allocator(), &.{
+        .of("defaults.zig", .c_layout,
+            \\const data = @import("data.zon");
+            \\const sizes = @import("../sizes.zon").sizes;
+            \\pub const count = data.count + @import("data.zon").extra.len + sizes.len;
+        ),
+    }, rules);
+    for (found) |v| std.debug.print("{f}\n", .{v});
+    try std.testing.expectEqual(0, found.len);
+}
+
 /// A namespace of a project that holds a type of the library's simulator.
 const HoldsSimulator = struct {
     pub const Settings = struct { sim: uim.sim.Options };

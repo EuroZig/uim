@@ -27,6 +27,9 @@
 //! `@field` whose name is computed breaks a rule that refuses a path under the
 //! one it begins at.
 //!
+//! An import of a `.zon` file is data of the importing file's own layer, and
+//! breaks no rule.
+//!
 //! A layer that refuses anything may import a module only where its root file
 //! is listed, so that what the module re-exports is followed: there is no way
 //! to name a module that isn't to be followed.
@@ -918,6 +921,9 @@ fn scan(arena: Allocator, from: []const u8, source: [:0]const u8) Allocator.Erro
                 {
                     const literal = s.text(ts[i + 2]);
                     const imported = literal[1 .. literal.len - 1];
+                    // A `.zon` file is data of the file's own layer: no import to check, and
+                    // no path to follow.
+                    if (std.mem.endsWith(u8, imported, ".zon")) continue;
                     const line = s.line_of.at(t.loc.start);
                     try imports.append(arena, .{ .text = imported, .line = line, .in_test = i < test_end });
                     const base = if (std.mem.endsWith(u8, imported, ".zig"))

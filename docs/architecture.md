@@ -447,7 +447,8 @@ window (`Runtime(M).One`).
     use, followed through aliases, other files and the modules whose root file is listed; and
     what the public types of each layer hold, take and return, a type of `std` or of a module the
     project names known by its path. A file imported without a layer fails, and so does a file
-    of the source folder that has none.
+    of the source folder that has none. An import of a `.zon` file is data of the importing
+    file's own layer, and breaks no rule.
     A constant is followed whether its value is a chain of names, an expression, where it names
     every path the expression names (`if (c) std.Io else void`), or a constant of a nested
     container, which other files reach by its path (`e.Outer.Io`). A `@field` whose name is
