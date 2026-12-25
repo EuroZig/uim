@@ -344,6 +344,9 @@ pub fn Host(comptime M: type) type {
             host: *Self,
             executor: ?Executor,
             outcome: Outcome = undefined,
+            /// Whether `run` returned, or the job got no thread to run on: its executor is told
+            /// nothing more.
+            returned: std.atomic.Value(bool) = .init(false),
             done: Message,
             arena_state: ArenaAllocator,
 
@@ -353,8 +356,9 @@ pub fn Host(comptime M: type) type {
                 return @alignCast(@fieldParentPtr("job", job));
             }
 
+            /// Marks the job as cancelled, once, and tells its executor while its `run` runs.
             fn cancel(work: *Work) void {
-                work.job.cancelWith(work.executor);
+                work.job.cancelWith(if (work.returned.load(.acquire)) null else work.executor);
             }
 
             fn reportProgress(ptr: ?*anyopaque, job: *Job, data: M.Progress) void {
@@ -376,8 +380,11 @@ pub fn Host(comptime M: type) type {
             runner: Runner,
             /// The error the run ended with, if it ended by itself.
             ended: ?OpError = null,
-            /// Whether the host turned it off; its `off` is called once.
+            /// Whether the host turned it off; its `off` is called once at most.
             turned_off: std.atomic.Value(bool) = .init(false),
+            /// Whether its runner returned, or the run got no thread to run on: its runner is told
+            /// nothing more.
+            returned: std.atomic.Value(bool) = .init(false),
             done: Message,
             arena_state: ArenaAllocator,
 
@@ -385,13 +392,14 @@ pub fn Host(comptime M: type) type {
                 return @fieldParentPtr("run", run);
             }
 
-            /// Sets the run off and tells its runner, once: whether it did so now.
+            /// Sets the run off, once, and tells its runner while its `run` runs: whether it set
+            /// it off now.
             fn turnOff(work: *RunWork) bool {
                 if (work.turned_off.swap(true, .acq_rel)) return false;
                 work.run.off.set(work.run.io);
                 // Off before its runner is told, so what the runner wakes finds it off.
                 Always.at(.run_off_before_its_runner_hears, work.run.isOff());
-                work.runner.vtable.off(work.runner.ptr, &work.run);
+                if (!work.returned.load(.acquire)) work.runner.vtable.off(work.runner.ptr, &work.run);
                 return true;
             }
 
@@ -466,8 +474,10 @@ pub fn Host(comptime M: type) type {
         }
 
         /// Runs effects. `run` is called on a worker thread and may block.
-        /// `cancel` is called from another thread while `run` is running, at
-        /// most once per job, and must not block.
+        /// `cancel` is called from another thread, at most once per job, only
+        /// until `run` returned, and must not block. It may cross `run` as that
+        /// returns: what it wakes is the implementation's, or `run` takes it
+        /// back before it returns, under a lock `cancel` takes too.
         pub const Executor = struct {
             ptr: *anyopaque,
             vtable: *const VTable,
@@ -704,8 +714,9 @@ pub fn Host(comptime M: type) type {
         /// when a run is turned on, and returns once the run is off, or when
         /// it ends by itself, with the error it ended with or null. `off` is
         /// called from another thread when the run is turned off, at most
-        /// once, and must not block: it wakes what `run` waits for, if that
-        /// is not `Run.sleep`.
+        /// once, only until `run` returned, and must not block: it wakes what
+        /// `run` waits for, if that is not `Run.sleep`. It may cross `run` as
+        /// that returns, as an executor's `cancel` may.
         pub const Runner = struct {
             ptr: *anyopaque,
             vtable: *const VTable,
@@ -1781,6 +1792,7 @@ pub fn Host(comptime M: type) type {
             must(host.runs.put(host.gpa, r.id, work));
             host.group.concurrent(host.io, runSource, .{work}) catch {
                 work.ended = .{ .name = .Internal, .cause = "no thread to run the source on" };
+                work.returned.store(true, .release);
                 _ = host.mailbox.push(host.io, &work.done);
             };
         }
@@ -1790,6 +1802,7 @@ pub fn Host(comptime M: type) type {
             // Nothing ended the run before its runner ran.
             Always.at(.run_not_ended_before_its_runner, work.ended == null);
             work.ended = work.runner.vtable.run(work.runner.ptr, &work.run);
+            work.returned.store(true, .release);
             // The core thread may free the run as soon as it is queued.
             _ = work.host.mailbox.push(work.run.io, &work.done);
         }
@@ -1834,6 +1847,7 @@ pub fn Host(comptime M: type) type {
             if (toStop(host.runtime, request.call.id)) work.job.cancelled.store(true, .release);
             host.group.concurrent(host.io, runWork, .{work}) catch {
                 work.outcome = .{ .failure = .{ .name = .Internal, .cause = "no thread to run the executor on" } };
+                work.returned.store(true, .release);
                 _ = host.mailbox.push(host.io, &work.done);
             };
         }
@@ -1891,6 +1905,7 @@ pub fn Host(comptime M: type) type {
         /// On a worker thread.
         fn runWork(work: *Work) void {
             work.outcome = work.executor.?.run(&work.job);
+            work.returned.store(true, .release);
             // The core thread may free the work as soon as it is queued.
             _ = work.host.mailbox.push(work.job.io, &work.done);
         }

@@ -207,20 +207,21 @@ const Gate = struct {
 };
 
 /// The runner of the folders: a run posts one change of its folder, then waits until it is off.
-/// The run of "/gone" ends at once with an error.
+/// The run of "/gone" ends at once with an error, and every run ends by itself once `ending` is set.
 const Watcher = struct {
     io: Io,
     /// How many runs began, were told they are off, and returned.
     began: Count = .{},
     told: Count = .{},
     returned: Count = .{},
+    ending: std.atomic.Value(bool) = .init(false),
 
     pub fn run(w: *Watcher, run_of: *Host.Run, folder: types.Subject) !void {
         w.began.add();
         defer w.returned.add();
         if (std.mem.eql(u8, folder.item, "/gone")) return run_of.fail(.@"Store.Failed", "the folder is gone");
         _ = run_of.post(.changed, .{ .n = @intCast(folder.item.len) });
-        while (!run_of.isOff()) try w.io.sleep(.fromMilliseconds(1), .awake);
+        while (!run_of.isOff() and !w.ending.load(.acquire)) try w.io.sleep(.fromMilliseconds(1), .awake);
     }
 
     pub fn off(w: *Watcher, _: *Host.Run) void {
@@ -822,6 +823,61 @@ test "cancelling tells the executor, and the error Cancelled is routed" {
     _ = f.host.send(main, .quit, {}, null);
     _ = try f.recorder.next("\"type\":\"finished\"");
     try expectEqual(before + 1, f.recorder.count());
+}
+
+/// The kind of a message in the mailbox of a host.
+const MessageKind = std.meta.Tag(@FieldType(@FieldType(Host, "stop"), "body"));
+
+/// Waits until the last message in the mailbox of `host` is of `kind`, one the host queues itself:
+/// a job's `done`, a run's `run_done` or the `stop` of `destroy`. The core thread is held, so the
+/// test is the one that waits.
+fn queuedLast(host: *Host, kind: MessageKind) void {
+    const io = std.testing.io;
+    const mb = &host.mailbox;
+    mb.mutex.lockUncancelable(io);
+    defer mb.mutex.unlock(io);
+    while (mb.tail == null or std.meta.activeTag(mb.tail.?.body) != kind) mb.filled.waitUncancelable(io, &mb.mutex);
+}
+
+test "a cancel taken once the executor's run returned, its outcome queued behind, tells the executor nothing" {
+    const io = std.testing.io;
+    const f = try Fixture.started(.{});
+    defer f.destroy();
+    f.gate.held.store(true, .release);
+    _ = f.host.send(main, .push, {}, null);
+    const id = try runningId(try f.recorder.next("\"op\":\"Op.Push\""));
+    var hold: Recorder.Hold = .{};
+    f.recorder.hold = &hold;
+    _ = f.host.notify(.{ .watcher = .{} });
+    try hold.entered.waitTimeout(io, recording.timeout);
+    // The cancel is queued, then the job returns, and its outcome is queued behind it.
+    _ = f.host.cancel(id);
+    f.gate.held.store(false, .release);
+    queuedLast(f.host, .done);
+    hold.release.set(io);
+    _ = try f.recorder.next("\"running\":[]");
+    try expectEqual(0, f.gate.told.load(.monotonic));
+}
+
+test "destroy tells no executor whose run returned, its outcome queued behind the stop" {
+    const io = std.testing.io;
+    const f = try Fixture.started(.{});
+    f.gate.held.store(true, .release);
+    _ = f.host.send(main, .push, {}, null);
+    _ = try f.recorder.next("\"op\":\"Op.Push\"");
+    var hold: Recorder.Hold = .{};
+    f.recorder.hold = &hold;
+    _ = f.host.notify(.{ .watcher = .{} });
+    try hold.entered.waitTimeout(io, recording.timeout);
+    // The stop is queued, then the job returns, and its outcome is queued behind it.
+    var destroying = try io.concurrent(Host.destroy, .{f.host});
+    queuedLast(f.host, .stop);
+    f.gate.held.store(false, .release);
+    queuedLast(f.host, .done);
+    hold.release.set(io);
+    destroying.await(io);
+    defer f.free();
+    try expectEqual(0, f.gate.told.load(.monotonic));
 }
 
 test "progress from an executor reaches the app core" {
@@ -1574,6 +1630,28 @@ test "a run that ends by itself is off, and on again once its request is given a
     _ = f.host.notify(.{ .want = .{ .folders = &.{} } });
     _ = f.host.notify(.{ .want = .{ .folders = &.{.{ .item = "/gone" }} } });
     try w.began.reaches(2);
+}
+
+test "a run turned off once its runner returned, its end queued behind, tells the runner nothing" {
+    const io = std.testing.io;
+    const f = try Fixture.started(.{});
+    defer f.destroy();
+    const w = &f.watcher;
+    _ = f.host.notify(.{ .want = .{ .folders = &.{.{ .item = "/a" }} } });
+    _ = try f.recorder.next("changed 2");
+    var hold: Recorder.Hold = .{};
+    f.recorder.hold = &hold;
+    _ = f.host.notify(.{ .watcher = .{} });
+    try hold.entered.waitTimeout(io, recording.timeout);
+    // The message that turns the run off is queued, then the runner returns, and its end is
+    // queued behind it.
+    _ = f.host.notify(.{ .want = .{ .folders = &.{} } });
+    w.ending.store(true, .release);
+    queuedLast(f.host, .run_done);
+    hold.release.set(io);
+    try f.host.waitUntil(.settled, recording.timeout);
+    try expectEqual(1, w.returned.load());
+    try expectEqual(0, w.told.load());
 }
 
 test "destroy turns every run off and waits for its runner" {

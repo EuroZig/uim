@@ -2077,8 +2077,12 @@ whichever machine it runs: one that names no windows has its one window in each.
   marked as cancelled, and its executor told, once; an effect asked for in a call marked as
   cancelling or stopping starts cancelled. `job.isCancelled()` turns true then, and stays: an
   executor that works in pieces reads it between them. An implementation may declare
-  `cancel(job: *Job) void`, which the host calls once per job, from another thread while `run`
-  runs, to wake what `run` waits on; it must not block. An executor that waits for a time waits
+  `cancel(job: *Job) void`, which the host calls once per job at most, from another thread and
+  only until `run` returned, to wake what `run` waits on; it must not block. A job whose `run`
+  returned is marked as cancelled and its executor not told, also where its outcome waits in the
+  mailbox behind the cancel, and at `destroy`. A call may cross `run` as that returns, so what
+  `cancel` wakes is the implementation's, or `run` takes it back before it returns, under a lock
+  `cancel` takes too. An executor that waits for a time waits
   with `job.sleep(duration)`, which a stop wakes with `error.Canceled`; `uim.host.wait`, the
   library's executor of an effect whose request is a `uim.Wait`, does no more, routed with
   `Executor.of(effect, uim.host.wait)`. Either way what stopping means is the
@@ -2086,9 +2090,9 @@ whichever machine it runs: one that names no windows has its one window in each.
   ends the effect all the same, as the outcome of its step: `error.Canceled`, which an `Io`
   call returns where its task is cancelled, is the error `Cancelled`, the error of `job.fail`
   the error it was given, and any other error `Internal`. At `destroy` the host marks every
-  job that runs as cancelled and calls each `cancel`, then cancels the tasks of its `Io` that
-  run the executors, so an executor blocked in an `Io` call returns `error.Canceled`, and
-  waits for each to return; what they return reaches no one.
+  job that runs as cancelled and calls the `cancel` of each whose `run` has not returned, then
+  cancels the tasks of its `Io` that run the executors, so an executor blocked in an `Io` call
+  returns `error.Canceled`, and waits for each to return; what they return reaches no one.
 - **Shell effects.** An effect without a route goes to the effect callback, with its step. The
   shell reports its outcome with `resolve`, and its progress with `progress`, under the id of the
   call and that step. A
@@ -2118,7 +2122,8 @@ whichever machine it runs: one that names no windows has its one window in each.
   once the run is off and counts the time by the clock that goes on while the computer sleeps
   (`Io.Clock.boot`), so an interval that spans a sleep of the computer is not late by it; and
   ends the run with an error with `run.fail(err, cause)`. When the runtime turns a run off, the
-  host sets it off and tells the runner (`off`), which wakes what it waits for; a runner that
+  host sets it off and tells the runner (`off`), which wakes what it waits for, once at most and
+  only until the runner returned, as it calls an executor's `cancel`; a runner that
   returns while its run is on has ended it by itself, and the host tells the runtime with
   `end_run`, with the error it returned. A task a run starts that can't start now doesn't,
   without an event, and a message of a run that is off is an ordinary race, dropped without one.
