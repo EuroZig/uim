@@ -449,7 +449,10 @@ window (`Runtime(M).One`).
     project names known by its path. A file imported without a layer fails, and so does a file
     of the source folder that has none. An import of a `.zon` file is data of the importing
     file's own layer, and breaks no rule.
-    A constant is followed whether its value is a chain of names, an expression, where it names
+    A constant among the declarations of a container is followed above and below where it
+    stands, as they have no order, through constants that name each other in a cycle once
+    round, and one of a block from where it is declared on; and whether its value is a chain of
+    names, an expression, where it names
     every path the expression names (`if (c) std.Io else void`), or a constant of a nested
     container, which other files reach by its path (`e.Outer.Io`). A `@field` whose name is
     computed fails where its layer refuses a path under what it begins at (`@field(std, name)`

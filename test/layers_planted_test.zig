@@ -86,6 +86,47 @@ test "IO a constant names in an expression, in a nested container or under a com
     });
 }
 
+test "IO used above the constant it begins at is refused, as Zig's declarations have no order" {
+    try expectFound(&.{
+        .of("core.zig", .core,
+            \\fn f(io: std.Io) void { _ = io; std.debug.print("", .{}); }
+            \\fn g() Files { return undefined; }
+            \\const Files = std.Io.File;
+            \\const std = @import("std");
+        ),
+    }, &.{
+        "core.zig:1: core.zig uses std.Io, which its layer core may not",
+        "core.zig:1: core.zig uses std.debug.print, which its layer core may not",
+        "core.zig:2: core.zig uses std.Io.File, which its layer core may not",
+        "core.zig:3: core.zig uses std.Io.File, which its layer core may not",
+    });
+}
+
+test "constants that name each other in a cycle are followed once round, and the check ends" {
+    try expectFound(&.{
+        .of("core.zig", .core,
+            \\const a = if (c) b.x else b.y;
+            \\const b = if (c) a.p else std.Io;
+            \\const std = @import("std");
+            \\const c = true;
+        ),
+        .of("list.zig", .core,
+            \\fn List(comptime T: type) type {
+            \\    return struct { items: []T, dir: Dir, const Dir = std.Io.Dir; };
+            \\}
+            \\const std = @import("std");
+        ),
+    }, &.{
+        "core.zig:1: core.zig uses std.Io.x, which its layer core may not",
+        "core.zig:1: core.zig uses std.Io.y, which its layer core may not",
+        "core.zig:2: core.zig uses std.Io.x.p, which its layer core may not",
+        "core.zig:2: core.zig uses std.Io.y.p, which its layer core may not",
+        "core.zig:2: core.zig uses std.Io, which its layer core may not",
+        "list.zig:2: list.zig uses std.Io.Dir, which its layer core may not",
+        "list.zig:2: list.zig uses std.Io.Dir, which its layer core may not",
+    });
+}
+
 test "a module whose root file the check isn't given is refused, and one it is given is followed" {
     const uses = "const lib = @import(\"lib\"); fn f() void { _ = lib.Io.Dir; }";
     try expectFound(&.{.of("core.zig", .core, uses)}, &.{
