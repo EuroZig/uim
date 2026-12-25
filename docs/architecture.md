@@ -594,7 +594,7 @@ window (`Runtime(M).One`).
     `test/at_quit_test.zig`, `test/once_more_test.zig`,
     `test/once_more_ends_test.zig`, `test/ends_call_test.zig`, `test/quiet_error_test.zig`,
     `test/internal_error_test.zig`, `test/stopped_internal_test.zig`,
-    `test/waiting_after_failure_test.zig`, `test/asks_test.zig`,
+    `test/waiting_after_failure_test.zig`, `test/closed_by_route_test.zig`, `test/asks_test.zig`,
     `test/asks_cancelling_test.zig`, `test/fallbacks_test.zig`, `test/view_error_test.zig`,
     `test/app_error_test.zig`, `test/task_errors_test.zig`, `test/time_test.zig`,
     `test/late_types_test.zig`, `test/cancel_of_test.zig`, `test/model_opens_test.zig`,
@@ -2923,6 +2923,9 @@ It says what the machine does while its call runs, whatever steps the call takes
   is held until that effect ends; one whose effect the driver has not taken yet
   (`takeStarted`), as when one message starts both calls, ends at once, and its effect is
   handed to no executor; a turn that effect held goes to the step that waited for it first.
+  The calls that waited for the subject of one that ends so begin before the newer call; where
+  one of them ends and its route closes the newer call's window, or begins its close, the newer
+  call stops before it began, `applyError` handed `Cancelled`, and no `then` is followed.
 - **One outcome.** An operation ends once, with the outcome of its last step. Its mode, `then`,
   its error routes, the one slot and latest-wins are the operation's and read no step.
 - **One table.** The runtime keeps the calls in flight, each under its id with its operation,

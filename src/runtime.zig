@@ -5238,10 +5238,17 @@ pub fn Runtime(comptime M: type) type {
                         // The calls that waited for the subject of one replaced begin first, as
                         // they were made before this one; where one of them ends, what it leads
                         // to is done, and this call goes on, unless it failed or finished the
-                        // session.
+                        // session, or closed this call's window or began its close: then this
+                        // call stops before it began, as the close stops one that waits.
                         if (rt.replaceCalls(op, call.id, box.request.subject)) {
                             const begun = try rt.beginWaiting();
                             if (over(begun)) return begun;
+                            if (in) |w| if (w.closing or rt.openWindow(w.id) == null) {
+                                const cause = print(a, "{t} was stopped before it began", .{op});
+                                const stopped: OpError = .{ .name = .Cancelled, .cause = cause };
+                                rt.app.vtable.applyError(rt.app.ptr, call, box, stopped);
+                                return begun orelse try rt.snapshot();
+                            };
                         }
                         rt.holdInBackground(box);
                     } else {
