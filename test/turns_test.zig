@@ -341,6 +341,36 @@ test "a newer call ends a replaced one whose step waits for its turn" {
     try expectEqual(Rt.Turn.waiting, calls[2].turn);
 }
 
+test "a call replaced before the driver took the effect that held its turn hands the turn on" {
+    const c = Core.create(gpa);
+    defer c.destroy();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = c.one().start();
+    // A note of `a` holds the library with its store; a note of `b` waits for the library.
+    _ = try shown(c.one().send(.note, .{ .doc = .a }, null));
+    _ = try shown(c.one().send(.note, .{ .doc = .b }, null));
+    const before = c.runtime.calls(a);
+    try expectEqual(2, before.len);
+    const note_b = before[1].request.call.id;
+    try expect(!before[1].effect_turn.?.holds);
+    // A newer note of `a` replaces the first before the driver took its store.
+    _ = try shown(c.one().send(.note, .{ .doc = .a }, null));
+    // The note of `b` is handed its store, and the newer note's store waits behind it.
+    const of_b = (try c.started(1))[0];
+    try expectEqual(Held{ .id = note_b, .step = 1, .effect = .Store }, of_b);
+    const calls = c.runtime.calls(a);
+    try expectEqual(2, calls.len);
+    const newer = calls[1].request.call.id;
+    try expect(newer > note_b);
+    try expect(calls[0].effect_turn.?.holds and !calls[1].effect_turn.?.holds);
+    _ = try shown(c.done(of_b));
+    const handed = try c.started(2);
+    try expectEqual(Held{ .id = newer, .step = 1, .effect = .Store }, handed[0]);
+    try expectEqual(Held{ .id = note_b, .step = 2, .effect = .Write }, handed[1]);
+}
+
 test "a cancel ends a step that waits for its turn with Cancelled, its effect never handed out" {
     const c = Core.create(gpa);
     defer c.destroy();

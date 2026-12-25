@@ -5287,7 +5287,7 @@ pub fn Runtime(comptime M: type) type {
         /// a writer holds the turn of its subject until then, and the effect
         /// the turn it takes. One whose step waits for that turn, or whose
         /// effect the driver has not taken yet, ends at once, and with it its
-        /// hold on its subject: true if one did.
+        /// hold on its subject, true if one did, and on the turn of its effect.
         fn replaceCalls(rt: *Self, op: M.Operation, newer: u64, subject: ?M.Subject) bool {
             const a = rt.scratch.allocator();
             var freed_subject = false;
@@ -5319,7 +5319,9 @@ pub fn Runtime(comptime M: type) type {
                 } else {
                     freed_subject = freed_subject or old.turn == .begun;
                     const of_window = old.window;
+                    // A turn its effect held, never handed out, goes to the step that waits first.
                     rt.unhold(old);
+                    rt.release(old);
                     rt.freeBox(old);
                     // The last call of a window whose close waited may have ended here.
                     if (of_window) |id| rt.closeIfDone(id);

@@ -2922,7 +2922,7 @@ It says what the machine does while its call runs, whatever steps the call takes
   as the error `Superseded`, and the call takes no further step. One whose effect is in flight
   is held until that effect ends; one whose effect the driver has not taken yet
   (`takeStarted`), as when one message starts both calls, ends at once, and its effect is
-  handed to no executor.
+  handed to no executor; a turn that effect held goes to the step that waited for it first.
 - **One outcome.** An operation ends once, with the outcome of its last step. Its mode, `then`,
   its error routes, the one slot and latest-wins are the operation's and read no step.
 - **One table.** The runtime keeps the calls in flight, each under its id with its operation,
