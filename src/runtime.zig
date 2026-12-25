@@ -381,9 +381,10 @@ pub fn Runtime(comptime M: type) type {
             subject: ?M.Subject,
             effect: ?M.Request = null,
             step: u32 = 0,
-            /// The call asked for its effect while it stops, its window closing or the app
-            /// quitting (`StepCall(op).stopping`): the driver tells the effect to stop as it
-            /// hands it out, an executor's job and a shell's own effect alike.
+            /// The call stops, its window closing or the app quitting (`StepCall(op).stopping`),
+            /// by the time the driver takes the effect (`takeStarted`): it asked for it while it
+            /// stops, or before. The driver tells the effect to stop as it hands it out, an
+            /// executor's job and a shell's own effect alike.
             stopping: bool = false,
 
             /// The outcome never navigates: a concurrent operation, or a task.
@@ -2640,7 +2641,8 @@ pub fn Runtime(comptime M: type) type {
 
         /// Does the call stop, its window closing or the app quitting, one a newer call
         /// replaced among them? The driver tells the executor of its effect in flight to stop,
-        /// and each effect it asks for after comes marked (`Request.stopping`).
+        /// and each effect the driver takes after comes marked (`Request.stopping`), one it
+        /// asked for before among them.
         pub fn isStopping(rt: *const Self, request_id: u64) bool {
             const box = rt.heldBox(request_id) orelse return false;
             return box.stopping;
@@ -3348,8 +3350,10 @@ pub fn Runtime(comptime M: type) type {
                 const box = rt.findBox(id) orelse continue;
                 const r = &box.request;
                 if (r.effect == null or box.in_effect_turn == .waits) continue;
-                // What is handed out is a step of a call that has begun, numbered from 1.
+                // What is handed out is a step of a call that has begun, numbered from 1, marked
+                // where its call stops.
                 Always.at(.handed_out_a_step_of_a_begun_call, r.step != 0 and box.turn == .begun and r.call.id == id);
+                Always.at(.handed_out_marked_as_it_stops, r.stopping == box.stopping);
                 for (out.items) |seen| {
                     if (seen == r) break;
                 } else must(out.append(rt.scratch.allocator(), r));
@@ -4215,7 +4219,8 @@ pub fn Runtime(comptime M: type) type {
         }
 
         /// The calls of the window `of`, or every call for null, stop: each is marked as
-        /// stopping and starts no marked task again. One that waits for its subject before its
+        /// stopping, and so is an effect of it the driver has not taken yet, and starts no
+        /// marked task again. One that waits for its subject before its
         /// first step ends, `applyError` handed `Cancelled`; one whose step waits for the turn
         /// of its effect has that step end with `Cancelled`, which `step` is handed, its effect
         /// never asked of an executor. The others go on to their steps, as their effects end.
@@ -4240,6 +4245,9 @@ pub fn Runtime(comptime M: type) type {
                     rt.freeBox(box);
                     continue;
                 }
+                // An effect it asked for before, which the driver has not taken yet, is handed out
+                // marked, as the host tells it to stop.
+                if (rt.toHandOut(box.request.call.id)) box.request.stopping = true;
                 if (box.in_effect_turn == .waits or box.asking != null) must(at_turn.append(a, box.request.call.id));
             }
             rt.changed();

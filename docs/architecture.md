@@ -2097,8 +2097,9 @@ whichever machine it runs: one that names no windows has its one window in each.
   where it tells an executor's job to stop, through the stop callback, with the id of the call
   and the step: at a cancel of its call; in a call marked as cancelling, when the effect is handed
   and then told at once; once its call is no longer in flight, replaced or ended by a failure;
-  once its call stops, its window closing or a quit waiting, and then for each effect the call
-  asks for after, marked (`Request.stopping`), as it is handed and then told at once; and at
+  once its call stops, its window closing or a quit waiting, and then for each effect handed out
+  after, marked (`Request.stopping`), one the call asked for before among them, as it is handed
+  and then told at once; and at
   `destroy`. Each effect is told at most once, before the event of the message that led to it.
   The host keeps the shell's effects that are out, by call and step, beside its jobs; one leaves
   when its outcome is handled, or once it was told to stop and the runtime no longer waits for
@@ -3001,7 +3002,9 @@ It says what the machine does while its call runs, whatever steps the call takes
   effect never asked of an executor.
 - **Calls that stop.** At the close of its window, or a quit, a call stops: `step` hears how
   each effect ended with `call.stopping`, each effect it asks for after is handed out marked and
-  told to stop, and where it ends, no target, `then` or error route is followed; one that waits
+  told to stop, and so is one it asked for before that the driver had not taken yet, as when the
+  message that stops it handed it a turn its step waited for; the host and the simulator read
+  the mark alike, and where it ends, no target, `then` or error route is followed; one that waits
   for its subject before its first step hears `Cancelled` through `applyError`, and one a newer
   call replaced is waited for until its effect ends. The model hears how each command ended and
   says what is left to do, such as recording what one that wrote did

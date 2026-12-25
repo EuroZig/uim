@@ -1305,7 +1305,8 @@ Its window or the app is going, and the model, which outlives a window, hears ho
 ended and says what is left to do, as after a cancel:
 - **It takes its steps, `stopping`.** `step` is handed the outcome of the effect in flight as at
   any step, with `call.stopping` set from that step on. Each effect it asks for is handed out
-  marked (`Request.stopping`), and the driver tells it to stop as it hands it out, as it tells
+  marked (`Request.stopping`), one it asked for before that the driver had not taken yet among
+  them, and the driver tells it to stop as it hands it out, as it tells
   the effect in flight at the close or the quit. What stopping means is the executor's: it ends
   at once with `Cancelled`, or runs to its end.
 - **It ends where `step` says so,** with `done` or an error, and no target, `then` or error route
