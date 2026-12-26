@@ -947,7 +947,8 @@ pub fn Abi(comptime Project: type) type {
 
         /// Passes the callbacks and their context, and begins the session:
         /// the number of its message, as a message function returns it.
-        /// `on_effect` may be null: a shell effect then fails as `Internal`;
+        /// `on_effect` may be null: a shell effect then fails as `Internal`, as
+        /// one no executor runs, its event answering the executor's resolve;
         /// `on_effect_stop`: the shell then hears of no stop, and runs each
         /// effect to its end; and `on_run`: a run of a source of the shell's
         /// then posts nothing.
@@ -971,6 +972,9 @@ pub fn Abi(comptime Project: type) type {
                     .on_run = on_run,
                     .ctx = ctx,
                 };
+                // Without it the host fails a shell effect as its own, answered as an executor's.
+                // The core thread reads it first at the effect of a message queued after this.
+                if (on_effect == null) core.host.options.onEffect = null;
                 core.started.store(true, .release);
             }
             return core.host.start();
@@ -1360,26 +1364,18 @@ pub fn Abi(comptime Project: type) type {
             cb.on_event(cb.ctx, writeEvent(M, core.gpa, event, answers) catch oom());
         }
 
+        /// Only after `start` passed an `on_effect`: the host hands no effect before the start,
+        /// and without it fails each as it fails one no executor runs.
         fn onEffect(ctx: ?*anyopaque, request: *const Rt.Request) void {
             if (comptime !has_effects) unreachable;
             const core: *Core = @ptrCast(@alignCast(ctx.?));
-            const on_effect = if (core.started.load(.acquire)) core.callbacks.on_effect else null;
-            const run = on_effect orelse {
-                _ = core.host.resolve(request.call.id, request.step, .{ .failure = .{
-                    .name = .Internal,
-                    .cause = "no executor and no shell runs this effect",
-                } });
-                return;
-            };
-            run(core.callbacks.ctx, writeEffect(core.gpa, request) catch oom());
+            core.callbacks.on_effect.?(core.callbacks.ctx, writeEffect(core.gpa, request) catch oom());
         }
 
-        /// Only for an effect `on_effect` was handed: one the core failed
-        /// itself, without a shell that runs it, is not the shell's to stop.
+        /// Only for an effect `on_effect` was handed.
         fn onEffectStop(ctx: ?*anyopaque, request_id: u64, step: u32) void {
             if (comptime !has_effects) unreachable;
             const core: *Core = @ptrCast(@alignCast(ctx.?));
-            if (!core.started.load(.acquire) or core.callbacks.on_effect == null) return;
             const on_effect_stop = core.callbacks.on_effect_stop orelse return;
             on_effect_stop(core.callbacks.ctx, request_id, step);
         }

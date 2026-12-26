@@ -1140,6 +1140,8 @@ const Log = struct {
     /// line, under the lock of `lines`.
     request: u64 = 0,
     step: u32 = 0,
+    /// What the last event answers: written with its line, under the lock of `lines`.
+    answers: ?@FieldType(h.t_event, "answers") = null,
 
     fn init(gpa: Allocator, io: Io) Log {
         return .{ .gpa = gpa, .lines = .{ .io = io, .seen = .{} } };
@@ -1177,7 +1179,10 @@ const Log = struct {
         defer h.t_release_event(event);
         var out: Io.Writer.Allocating = .init(log.gpa);
         describeEvent(&out.writer, event) catch @panic("out of memory");
-        log.add(&out, null);
+        const line = out.toOwnedSlice() catch @panic("out of memory");
+        log.lines.lock().add(log.gpa, line);
+        log.answers = event.*.answers;
+        log.lines.unlock();
     }
 
     /// A run of a source of the shell's: `run <Source> on|off <id>`, and the path of a folder.
@@ -2078,7 +2083,7 @@ const Keeper = struct {
     }
 };
 
-test "a shell effect fails as Internal when the shell passed no effect callback" {
+test "a shell effect fails as Internal when the shell passed no effect callback, answered as the executor's" {
     const gpa = std.testing.allocator;
     var log: Log = .init(gpa, std.testing.io);
     defer log.deinit();
@@ -2100,6 +2105,12 @@ test "a shell effect fails as Internal when the shell passed no effect callback"
             "error=Internal:no executor and no shell runs this effect model=null",
         try log.next(),
     );
+    // As the host fails an effect no executor runs: the outcome is the executor's, of the call the
+    // shell was never handed.
+    const answers = log.answers.?;
+    try expectEqual(@as(c_uint, h.T_SENDER_EXECUTOR), answers.sender);
+    try expectEqual(@as(c_uint, h.T_MESSAGE_RESOLVE), answers.message);
+    try expectEqual(1, answers.has_id);
 }
 
 /// The log a shell that records appends to: each line it is handed, and a newline.
