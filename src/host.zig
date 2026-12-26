@@ -1844,7 +1844,9 @@ pub fn Host(comptime M: type) type {
                 return;
             };
             const work = host.newWork(request, executor);
-            if (toStop(host.runtime, request.call.id)) work.job.cancelled.store(true, .release);
+            // Marked and its stop event set, as a job told while it runs; its executor is told
+            // nothing, as its `run` has not started.
+            if (toStop(host.runtime, request.call.id)) work.job.cancelWith(null);
             host.group.concurrent(host.io, runWork, .{work}) catch {
                 work.outcome = .{ .failure = .{ .name = .Internal, .cause = "no thread to run the executor on" } };
                 work.returned.store(true, .release);

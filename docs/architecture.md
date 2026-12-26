@@ -2108,8 +2108,9 @@ whichever machine it runs: one that names no windows has its one window in each.
 - **An executor told to stop.** The job of a call that is cancelled, that a newer one
   replaced, that ended by a failure or that stops, its window closing or a quit waiting, is
   marked as cancelled, and its executor told, once; an effect asked for in a call marked as
-  cancelling or stopping starts cancelled. `job.isCancelled()` turns true then, and stays: an
-  executor that works in pieces reads it between them. An implementation may declare
+  cancelling or stopping starts cancelled, its executor told nothing. `job.isCancelled()` turns
+  true then, and stays, and `job.stop` is set, which an executor may wait on: one that works in
+  pieces reads the mark between them. An implementation may declare
   `cancel(job: *Job) void`, which the host calls once per job at most, from another thread and
   only until `run` returned, to wake what `run` waits on; it must not block. A job whose `run`
   returned is marked as cancelled and its executor not told, also where its outcome waits in the
