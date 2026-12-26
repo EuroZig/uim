@@ -555,6 +555,10 @@ pub const Action = struct {
     /// resolved its target, after its `stops`, each where its `when` holds, as a start of the
     /// driver's does while a call of it runs. A task of its window's kind, or the app's.
     starts: []const Name = &.{},
+    /// The tasks the action starts in every open window of their kind, wherever it is taken: as
+    /// its `starts`, after them, each in each window where its `when` holds, as a call of that
+    /// window's own. A task of a kind, of any kind, and none of its `starts`.
+    starts_everywhere: []const Name = &.{},
     /// The tasks whose calls the action cancels where it is taken, once the message has resolved
     /// its target and before its `starts`: a call of each that is in flight and not cancelling,
     /// as the driver's `cancel` cancels one. It changes nothing of whether the action is
@@ -653,6 +657,10 @@ pub const Operation = struct {
     /// of the kind every call of it is made in, or the app's. The operation of a task, and the
     /// one a quit runs first, name none.
     starts: []const Name = &.{},
+    /// The tasks a call of it starts in every open window of their kind, wherever the call is
+    /// made, as `Action.starts_everywhere`. The operation of a task, and the one a quit runs
+    /// first, name none.
+    starts_everywhere: []const Name = &.{},
     /// The tasks whose calls a call of it cancels where it is made, before its `starts`, as
     /// `Action.stops`.
     stops: []const Name = &.{},

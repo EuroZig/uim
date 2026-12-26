@@ -15,9 +15,9 @@
 //! model, and the depth of a window's stack where the machine names one other than the
 //! default, so that a log of a machine with a deeper stack is refused at its start, and the
 //! conditions the machine names as relations where it names any, which change which actions
-//! can be available, the tasks an action or an operation starts and stops where it names
-//! any, and the variable of each route, its `on`, and the value each case names, its `is`,
-//! where some route names a variable; the types
+//! can be available, the tasks an action or an operation starts, starts in every window of
+//! their kind and stops, each list where it names any, and the variable of each route, its
+//! `on`, and the value each case names, its `is`, where some route names a variable; the types
 //! all the way down: the kind of each type, the names of its
 //! fields and cases in their order and the type of each, the width of a
 //! number and the length of an array. A type that holds itself is hashed
@@ -96,7 +96,8 @@ fn typesOf(comptime M: type) []const type {
 /// starts or stops, which is hashed where it names any?
 fn beside(comptime T: type, comptime name: []const u8) bool {
     if (T != m.Action and T != m.Operation) return false;
-    return std.mem.eql(u8, name, "starts") or std.mem.eql(u8, name, "stops");
+    return std.mem.eql(u8, name, "starts") or std.mem.eql(u8, name, "stops") or
+        std.mem.eql(u8, name, "starts_everywhere");
 }
 
 const Digest = struct {

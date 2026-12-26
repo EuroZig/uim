@@ -320,6 +320,9 @@ pub const Action = struct {
     on_edit: ?Index = null,
     /// The tasks it starts beside its target (`def.Action.starts`): values of the `Task` enum.
     starts: []const Index = &.{},
+    /// The tasks it starts in every window of their kind (`def.Action.starts_everywhere`):
+    /// values of the `Task` enum.
+    starts_everywhere: []const Index = &.{},
     /// The tasks whose calls it cancels (`def.Action.stops`): values of the `Task` enum.
     stops: []const Index = &.{},
 };
@@ -355,6 +358,9 @@ pub const Operation = struct {
     asks: []const Index = &.{},
     /// The tasks a call of it starts beside it (`def.Operation.starts`): values of the `Task` enum.
     starts: []const Index = &.{},
+    /// The tasks a call of it starts in every window of their kind
+    /// (`def.Operation.starts_everywhere`): values of the `Task` enum.
+    starts_everywhere: []const Index = &.{},
     /// The tasks whose calls a call of it cancels (`def.Operation.stops`): values of the `Task`
     /// enum.
     stops: []const Index = &.{},

@@ -790,25 +790,27 @@ pub fn Compiled(comptime d: def.Machine) type {
         }
 
         /// Does an action or an operation name `task` among those it starts (`def.Action.starts`,
-        /// `def.Operation.starts`)? Such a task is the machine's: `start_task` refuses it.
+        /// `def.Operation.starts`, and each `starts_everywhere`)? Such a task is the machine's:
+        /// `start_task` refuses it.
         pub fn wayStarts(task: Task) bool {
             if (comptime d.tasks.len == 0) return false;
             return way_started[@backingInt(task)];
         }
 
-        /// Whether an action or an operation starts each task, by its place.
+        /// Whether an action or an operation starts each task, by its place, in its `starts` or
+        /// its `starts_everywhere`.
         const way_started: [d.tasks.len]bool = blk: {
             var out: [d.tasks.len]bool = @splat(false);
-            for (machine.operations) |o| for (o.starts) |i| {
+            for (machine.operations) |o| for (o.starts ++ o.starts_everywhere) |i| {
                 out[i] = true;
             };
-            for (machine.global) |a| for (a.starts) |i| {
+            for (machine.global) |a| for (a.starts ++ a.starts_everywhere) |i| {
                 out[i] = true;
             };
-            for (machine.app) |info| for (info.def.starts) |i| {
+            for (machine.app) |info| for (info.def.starts ++ info.def.starts_everywhere) |i| {
                 out[i] = true;
             };
-            for (machine.views) |v| for (v.actions) |a| for (a.starts) |i| {
+            for (machine.views) |v| for (v.actions) |a| for (a.starts ++ a.starts_everywhere) |i| {
                 out[i] = true;
             };
             break :blk out;
@@ -3176,6 +3178,7 @@ pub fn Compiled(comptime d: def.Machine) type {
                 .reads = o.reads,
                 .asks = indicesOf(namesOf(d.views), o.asks),
                 .starts = indicesOf(namesOf(d.tasks), o.starts),
+                .starts_everywhere = indicesOf(namesOf(d.tasks), o.starts_everywhere),
                 .stops = indicesOf(namesOf(d.tasks), o.stops),
             };
             var tasks: [d.tasks.len]m.Task = undefined;
@@ -3376,6 +3379,7 @@ pub fn Compiled(comptime d: def.Machine) type {
                 action.* = .{
                     .on_edit = on_edit,
                     .starts = indicesOf(namesOf(d.tasks), a.starts),
+                    .starts_everywhere = indicesOf(namesOf(d.tasks), a.starts_everywhere),
                     .stops = indicesOf(namesOf(d.tasks), a.stops),
                     .action = action_index.get(@tagName(a.name)).?,
                     .do = target(a.do, here),

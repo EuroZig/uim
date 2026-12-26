@@ -3301,7 +3301,7 @@ pub fn Runtime(comptime M: type) type {
             typed.merge(&context, M.actionConstants(.of(info), info.place));
             typed.merge(&context, payload);
             rt.told(w, frame.view, action, payload);
-            rt.besideOf(w.id, info.def.stops, info.def.starts);
+            rt.besideOf(w.id, info.def.*);
             return try rt.resolveTarget(w, info.def.do, action, payload, context, info.def.then, null, null);
         }
 
@@ -3748,29 +3748,38 @@ pub fn Runtime(comptime M: type) type {
         }
 
         /// The tasks an action taken or a call made stops and starts (`m.Action.stops`,
-        /// `m.Action.starts`, `m.Operation.stops`, `m.Operation.starts`), where it was taken or
-        /// made: in the window `window`, or in none for null.
+        /// `m.Action.starts`, `m.Action.starts_everywhere`, and those of `m.Operation`), where it
+        /// was taken or made: in the window `window`, or in none for null.
         const Beside = struct {
             window: ?u64,
             stops: []const m.Index,
             starts: []const m.Index,
+            everywhere: []const m.Index,
 
             /// A task a way started in the message, in the window or in none.
             const Started = struct { task: M.Task, window: ?u64 };
         };
 
-        /// An action taken in the window `window` or in none, or a call made there, stops `stops`
-        /// and starts `starts`: that is done once the message has resolved its target.
-        fn besideOf(rt: *Self, window: ?u64, stops: []const m.Index, starts: []const m.Index) void {
-            if (stops.len + starts.len == 0) return;
-            must(rt.beside.append(rt.scratch.allocator(), .{ .window = window, .stops = stops, .starts = starts }));
+        /// An action taken in the window `window` or in none, or a call made there, of the
+        /// tables `way` (an `m.Action` or an `m.Operation`), stops and starts what it names: that
+        /// is done once the message has resolved its target.
+        fn besideOf(rt: *Self, window: ?u64, way: anytype) void {
+            if (way.stops.len + way.starts.len + way.starts_everywhere.len == 0) return;
+            must(rt.beside.append(rt.scratch.allocator(), .{
+                .window = window,
+                .stops = way.stops,
+                .starts = way.starts,
+                .everywhere = way.starts_everywhere,
+            }));
         }
 
         /// The message led to `ev`, its target resolved: where it shows the windows, each action
         /// taken and each call made in it, in their order, has the tasks it names in its `stops`
-        /// stopped and then those in its `starts` started, and the windows are shown again. A
-        /// call so made in the meantime, by a call a stop ended, adds its own. Where the message
-        /// was refused or the session is not running, nothing is stopped or started.
+        /// stopped, then those in its `starts` started, then those in its `starts_everywhere` in
+        /// each window of their kind open as the message began them, in the order the windows
+        /// opened, and the windows are shown again. A call so made in the meantime, by a call a
+        /// stop ended, adds its own. Where the message was refused or the session is not running,
+        /// nothing is stopped or started.
         fn besideTarget(rt: *Self, ev: Event) Broken!Event {
             if (rt.beside.items.len == 0) return ev;
             defer rt.beside = .empty;
@@ -3788,8 +3797,25 @@ pub fn Runtime(comptime M: type) type {
                     if (rt.status != .running) return rt.snapshot();
                     try rt.startBeside(way.window, toEnum(M.Task, task));
                 }
+                for (way.everywhere) |task| try rt.startEverywhere(toEnum(M.Task, task));
             }
             return rt.snapshot();
+        }
+
+        /// A way starts `task`, a task of a kind, in every window of that kind that is open, in
+        /// the order they opened, each as `startBeside` starts it in the way's own: once per
+        /// message, where its `when` holds there, as a call of that window's. The windows are
+        /// read before the first start, and one no longer open by its turn is passed.
+        fn startEverywhere(rt: *Self, task: M.Task) Broken!void {
+            // The checks name only tasks of a kind here.
+            const kind = M.kindOfTask(task).?;
+            const a = rt.scratch.allocator();
+            var ids: std.ArrayList(u64) = .empty;
+            for (rt.opened.items) |w| if (w.kind() == kind) must(ids.append(a, w.id));
+            for (ids.items) |id| {
+                if (rt.status != .running) return;
+                try rt.startBeside(id, task);
+            }
         }
 
         /// A way taken or made in the window `window`, or in none for null, stops `task`: the call
@@ -3887,7 +3913,7 @@ pub fn Runtime(comptime M: type) type {
                 if (viewDef(frame.?.view).form) |index| toEnum(M.Form, index) else null
             else
                 null;
-            rt.besideOf(w.id, info.def.stops, info.def.starts);
+            rt.besideOf(w.id, info.def.*);
             // The form of an answer that needs a valid one is the view's, which `step` reads.
             if (info.def.question) |end| return rt.questionEnded(w, end, action, payload);
             return rt.resolveTarget(w, info.def.do, action, payload, context, info.def.then, form, null);
@@ -4015,7 +4041,7 @@ pub fn Runtime(comptime M: type) type {
             typed.merge(&context, payload);
             // An action of the app acts in no window.
             rt.told(null, null, action, payload);
-            rt.besideOf(null, info.def.stops, info.def.starts);
+            rt.besideOf(null, info.def.*);
             if (info.def.do == .quit) return rt.quit(to);
             return rt.resolveTarget(null, info.def.do, action, payload, context, info.def.then, null, null);
         }
@@ -5292,7 +5318,7 @@ pub fn Runtime(comptime M: type) type {
                 .request => |request_of| {
                     rt.fillRequest(box, request_of);
                     // The call is made: what it stops and starts is done once the target is resolved.
-                    rt.besideOf(if (in) |w| w.id else null, opDef(op).stops, opDef(op).starts);
+                    rt.besideOf(if (in) |w| w.id else null, opDef(op).*);
                     if (mode == .concurrent) {
                         // The calls that waited for the subject of one replaced begin first, as
                         // they were made before this one; where one of them ends, what it leads

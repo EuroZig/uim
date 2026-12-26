@@ -577,6 +577,8 @@ the params of its view (section 8).
 - `on_edit`: A field of the view's form whose edit sends the action (below). The shell never
   sends it
 - `starts`: The tasks the action starts beside its target, where it is taken (section 5.1)
+- `starts_everywhere`: The tasks the action starts in every open window of their kind, wherever
+  it is taken (section 5.1)
 - `stops`: The tasks whose calls the action cancels where it is taken (section 5.1). It changes
   nothing of whether the action is offered
 
@@ -1209,6 +1211,9 @@ last step.
   a detached operation that is `cancellable` names any
 - `starts`: The tasks a call of it starts beside it, where the call is made (section 5.1). The
   operation of a task and the one a quit runs first name none
+- `starts_everywhere`: The tasks a call of it starts in every open window of their kind,
+  wherever the call is made (section 5.1). The operation of a task and the one a quit runs first
+  name none
 - `stops`: The tasks whose calls a call of it cancels where it is made (section 5.1)
 
 **The fields of an effect:**
@@ -1396,7 +1401,8 @@ ask with in `asks` (section 3):
 
 - **Starting.** A run of the source that names the task starts it, `post_task(run, name)`, such
   as an interval each time it is due (section 7.3); an action or an operation that names it in
-  its `starts` starts it beside its target (below); any other task is started with
+  its `starts` starts it beside its target, and one that names it in its `starts_everywhere` in
+  every window of its kind (below); any other task is started with
   `start_task(window, name)`, and one a source or a way names is refused so, as
   `wrong_source`. The task runs its operation
   as a **concurrent** call (section 5.2), whatever the operation's `mode`. It is rejected if its
@@ -1466,7 +1472,40 @@ ask with in `asks` (section 3):
   - *Where.* A task of a kind is named by an action of a view of that kind, and by an operation
     every call of which is made in a window of that kind; the app's tasks by any. A task in
     `stops` runs an operation that is `cancellable`. The operation of a task, and the one a quit
-    runs first, name neither list (section 9).
+    runs first, name no list (section 9).
+- **In every window of a kind.** An action and an operation name the tasks they start in every
+  open window of the task's kind, `starts_everywhere`, wherever they are taken or made: in a
+  window of that kind, of another, or in none. Each window then does its own work, such as a
+  setting of the whole app saved in one window that every window of a book lays its pages out
+  by again.
+
+  ```zig
+  .app = &.{.{ .name = .dark, .do = .stay, .starts_everywhere = &.{.Reflow} }},
+  .views = &.{
+      .{ .name = .PrefsView, .kind = .main, .actions = &.{.{ .name = .night, .do = .to(.@"Op.SaveNight") }} },
+  },
+  .operations = &.{
+      .{ .name = .@"Op.SaveNight", .then = .stay, .effects = &.{.Write}, .starts_everywhere = &.{.Reflow} },
+      .{ .name = .@"Op.Reflow", .then = .stay, .params = BookRef, .request = Layout, .effects = &.{.Read} },
+  },
+  .tasks = &.{.{ .name = .Reflow, .op = .@"Op.Reflow", .window = .Book, .when = .reflows }},
+  ```
+
+  - *When.* As `starts`, in the same message and after them: once the message has resolved its
+    target, the action's, then each call's, each after its own `starts`, and not where
+    `prepare` failed the call or the call failed with `Busy`. The windows are those of the kind
+    open then, in the order they opened; one that closed by its turn is passed.
+  - *A start* in each is a start there as any, as `starts` makes one in the way's own window: a
+    call of that window's, with its params, its condition, its errors for `step` and its own
+    cancel; where `when` doesn't hold there, or the window is closing or has no view open,
+    nothing starts there and nothing says so; while a call of it runs there, it does what
+    `while_running` says. A task starts once per window per message, whichever ways name it.
+  - *Where.* A task of a kind, of any kind, by any action or operation; not one of the app's,
+    which runs in no window and is named in `starts`, and not one the same way names in `starts`,
+    which its own window holds. A task so named is the machine's, as one in `starts` is:
+    `start_task` refuses it.
+  - *The log* holds no more than the message: each start is what the message led to, and a
+    replay starts them again.
 - **Never navigates.** The outcome of each step goes to the app core's `step` only. The
   operation's `then` and `errors` aren't used, and the top view is shown again. Nor does it ask:
   `step` sees `call.task` and asks nothing, and a question of a task's call fails it with
@@ -2311,9 +2350,14 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   made in a window of Shelf: an operation starts and stops the tasks of the kind every call of it
   is made in, and the app's`). A task in `stops` runs an operation that is not `cancellable`
   (`… .stops.Peek: a call of Op.Look can't be cancelled, so nothing stops it`). The operation of
-  a task names either list (`operations.Op.Look.starts: the task Peek runs it, and a task's call
+  a task names any list (`operations.Op.Look.starts: the task Peek runs it, and a task's call
   starts and stops no task`), or the one a quit runs first does (`operations.Op.SaveAll.stops: a
   quit runs it first, and stops every call: it starts and stops no task`).
+- A name in the `starts_everywhere` of an action or an operation is no task, or is listed twice,
+  as above; is a task of the app (`operations.Op.SaveNight.starts_everywhere.Ping: Ping is the
+  app's task, which runs in no window: name it in starts`); or is in the way's `starts` too
+  (`views.BookView.actions.night.starts_everywhere.Reflow: the task is in starts too: a start in
+  every window of its kind starts it in the way's own`).
 - What an `.over` goes on at undoes the view it shows (section 3): it is, or reaches through the
   cases and `otherwise` of its routes and the `then` of its operations, `.back`, `.home`,
   `.replace`, `.quit`, `.close`, a target of the windows, a main view or a view whose kind closes

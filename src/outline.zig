@@ -40,6 +40,9 @@ pub const Node = struct {
 pub const UseKind = enum {
     /// An action, an operation or a source starts the task beside it (`starts`).
     starts,
+    /// An action or an operation starts the task in every window of its kind
+    /// (`starts_everywhere`).
+    starts_everywhere,
     /// An action or an operation cancels the calls of the task (`stops`).
     stops,
     /// A task runs the operation.
@@ -192,7 +195,9 @@ pub fn Outline(comptime M: type) type {
                     out = out ++ .{Use{ .kind = .lists, .from = from, .action = null, .to = nodeOf(.effect, effect) }};
                 }
                 out = out ++ usesOf(.asks, from, null, .view, op.asks) ++
-                    usesOf(.starts, from, null, .task, op.starts) ++ usesOf(.stops, from, null, .task, op.stops);
+                    usesOf(.starts, from, null, .task, op.starts) ++
+                    usesOf(.starts_everywhere, from, null, .task, op.starts_everywhere) ++
+                    usesOf(.stops, from, null, .task, op.stops);
             }
             for (t.tasks, 0..) |task, ti| {
                 out = out ++ usesOf(.runs, nodeOf(.task, ti), null, .operation, &.{task.operation});
@@ -272,10 +277,13 @@ pub fn Outline(comptime M: type) type {
             return out;
         }
 
-        /// The tasks the action `a`, of the node `from` or of none, starts and stops.
+        /// The tasks the action `a`, of the node `from` or of none, starts, starts in every window
+        /// of their kind, and stops.
         fn actionUses(comptime from: ?Index, comptime a: m.Action) []const Use {
             const action = m.toEnum(M.Action, a.action);
-            return usesOf(.starts, from, action, .task, a.starts) ++ usesOf(.stops, from, action, .task, a.stops);
+            return usesOf(.starts, from, action, .task, a.starts) ++
+                usesOf(.starts_everywhere, from, action, .task, a.starts_everywhere) ++
+                usesOf(.stops, from, action, .task, a.stops);
         }
 
         /// A use of `kind` of `from` for each of `named`, values of the enum of the nodes of `of`.

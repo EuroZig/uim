@@ -3013,8 +3013,11 @@ It says what the machine does while its call runs, whatever steps the call takes
   the task each time the interval has passed, with `post_task(run, name)`. An action or an
   operation starts and stops tasks beside its target, `.starts` and `.stops`, once the message
   resolved it: the action's, then each operation's whose call the message made, each its stops
-  before its starts, so opening a book stops the index of the one before and starts its own. A
-  stop cancels the call as `cancel` does. Any other task is started with
+  before its starts, so opening a book stops the index of the one before and starts its own.
+  `.starts_everywhere` starts a task of a kind after them in every open window of that kind,
+  each as a call of its window's own, wherever the way is taken or made, so a setting saved in
+  one window has every window of a book lay its pages out again. A stop cancels the call as
+  `cancel` does. Any other task is started with
   `start_task(window, name)`. A task runs its operation as a concurrent call,
   only while its `when` holds, and never twice at once. A start while it runs is refused, or,
   for a task with `while_running = .once_more`, marks the call that runs, which starts the task

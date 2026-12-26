@@ -344,6 +344,7 @@ fn code(w: *Writer, before: []const u8, name: []const u8, after: []const u8) Wri
 fn verb(kind: outline.UseKind) []const u8 {
     return switch (kind) {
         .starts => "starts",
+        .starts_everywhere => "starts in every window",
         .stops => "stops",
         .runs => "runs",
         .lists => "lists",

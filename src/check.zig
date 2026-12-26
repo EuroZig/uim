@@ -43,7 +43,8 @@
 //!    The tasks a way starts and stops fit (`beside`): each name in an action's or an
 //!    operation's `starts` and `stops` is a task, once in its list; a task of a kind is named by
 //!    an action of a view of that kind alone, and by an operation every call of which is made
-//!    in a window of that kind, the app's from anywhere; a task stopped runs a cancellable
+//!    in a window of that kind, the app's from anywhere; a name in `starts_everywhere` is a task
+//!    of a kind, from anywhere, once and not in `starts`; a task stopped runs a cancellable
 //!    operation; and the operation of a task and the one a quit runs first name none.
 //!    The dialogs the model opens fit (`modelOpens`): a view that names `opens` is a dialog
 //!    without `requires` that no operation asks with, whose condition reads no param, params,
@@ -1493,23 +1494,24 @@ fn Checker(comptime compiled: Types) type {
         /// in its list. A task of a kind is started and stopped by an action of a view of that
         /// kind, and by an operation every call of which is made in a window of that kind
         /// (`places`); the app's tasks from anywhere. A task in `stops` runs a cancellable
-        /// operation. The operation a task runs, and the one a quit runs first, name neither
-        /// list: no task starts or stops a task, and a quit stops every call.
+        /// operation. Each name in `starts_everywhere` is a task of a kind, of any kind, once in
+        /// its list and not in `starts`. The operation a task runs, and the one a quit runs first,
+        /// name no list: no task starts or stops a task, and a quit stops every call.
         fn beside(comptime c: Self) ?[]const u8 {
             const d = c.d;
             const t = c.t;
             for (t.tasks) |task| {
                 const o = t.operations[task.operation];
-                if (o.starts.len + o.stops.len != 0) return say(
-                    "operations." ++ o.name ++ if (o.starts.len != 0) ".starts" else ".stops",
+                if (taskList(o)) |field| return say(
+                    "operations." ++ o.name ++ "." ++ field,
                     "the task {s} runs it, and a task's call starts and stops no task",
                     .{task.name},
                 );
             }
             if (t.at_quit) |q| {
                 const o = t.operations[q];
-                if (o.starts.len + o.stops.len != 0) return say(
-                    "operations." ++ o.name ++ if (o.starts.len != 0) ".starts" else ".stops",
+                if (taskList(o)) |field| return say(
+                    "operations." ++ o.name ++ "." ++ field,
                     "a quit runs it first, and stops every call: it starts and stops no task",
                     .{},
                 );
@@ -1517,16 +1519,10 @@ fn Checker(comptime compiled: Types) type {
             const reached = c.reached;
             for (d.operations, 0..) |o, oi| {
                 const made = reached[t.views.len + t.routes.len + oi];
-                const at = "operations." ++ @tagName(o.name);
-                const lists: Beside = .{ .at = at, .starts = o.starts, .stops = o.stops };
-                if (c.besideOf(lists, made, made_in, made_rule)) |p| return p;
+                if (c.besideOf(.of("operations." ++ @tagName(o.name), o), made, made_in, made_rule)) |p| return p;
             }
             for (d.views, t.views) |v, tv| for (v.actions) |a| {
-                const lists: Beside = .{
-                    .at = "views." ++ @tagName(v.name) ++ ".actions." ++ @tagName(a.name),
-                    .starts = a.starts,
-                    .stops = a.stops,
-                };
+                const lists: Beside = .of("views." ++ @tagName(v.name) ++ ".actions." ++ @tagName(a.name), a);
                 if (c.besideOf(lists, kindsOf(tv.kinds), taken_in, taken_rule)) |p| return p;
             };
             for (d.global, t.global) |a, g| {
@@ -1534,15 +1530,22 @@ fn Checker(comptime compiled: Types) type {
                 for (t.views) |v| if (inherits(v, g)) for (v.kinds) |k| {
                     kinds.kinds |= Places.of(k).kinds;
                 };
-                const at = "global.actions." ++ @tagName(a.name);
-                const lists: Beside = .{ .at = at, .starts = a.starts, .stops = a.stops };
+                const lists: Beside = .of("global.actions." ++ @tagName(a.name), a);
                 if (c.besideOf(lists, kinds, taken_in, taken_rule)) |p| return p;
             }
             for (d.app) |a| {
-                const at = "app.actions." ++ @tagName(a.name);
-                const lists: Beside = .{ .at = at, .starts = a.starts, .stops = a.stops };
+                const lists: Beside = .of("app.actions." ++ @tagName(a.name), a);
                 if (c.besideOf(lists, .of(null), taken_in, taken_rule)) |p| return p;
             }
+            return null;
+        }
+
+        /// The first list of the compiled operation `o` that names a task, by its field; null
+        /// where none does.
+        fn taskList(comptime o: m.Operation) ?[]const u8 {
+            if (o.starts.len != 0) return "starts";
+            if (o.starts_everywhere.len != 0) return "starts_everywhere";
+            if (o.stops.len != 0) return "stops";
             return null;
         }
 
@@ -1552,7 +1555,17 @@ fn Checker(comptime compiled: Types) type {
         const taken_rule = "an action starts and stops the tasks of the kind of window it is taken in";
 
         /// The lists of the tasks a way starts and stops, and where they stand.
-        const Beside = struct { at: []const u8, starts: []const def.Name, stops: []const def.Name };
+        const Beside = struct {
+            at: []const u8,
+            starts: []const def.Name,
+            everywhere: []const def.Name,
+            stops: []const def.Name,
+
+            /// The lists of `way`, a `def.Action` or a `def.Operation`, at `at`.
+            fn of(comptime at: []const u8, comptime way: anytype) Beside {
+                return .{ .at = at, .starts = way.starts, .everywhere = way.starts_everywhere, .stops = way.stops };
+            }
+        };
 
         /// The problem of the lists of a way that runs in the places `in`, null for none: `where`
         /// says where it runs, and `rule` what it starts and stops.
@@ -1589,6 +1602,25 @@ fn Checker(comptime compiled: Types) type {
                     if (std.mem.eql(u8, field, "stops") and !op.cancellable)
                         return say(here, "a call of {s} can't be cancelled, so nothing stops it", .{op.name});
                 }
+            }
+            var named: []const []const u8 = &.{};
+            for (lists.everywhere) |name| {
+                const here = lists.at ++ ".starts_everywhere." ++ @tagName(name);
+                const ti = indexOfName(namesOf(c.d.tasks), @tagName(name)) orelse
+                    return say(here, "the machine has no such task", .{});
+                if (contains(named, @tagName(name))) return say(here, "the task is already listed", .{});
+                named = named ++ .{@tagName(name)};
+                for (lists.starts) |s| if (std.mem.eql(u8, @tagName(s), @tagName(name))) return say(
+                    here,
+                    "the task is in starts too: a start in every window of its kind starts it in the way's own",
+                    .{},
+                );
+                const task = t.tasks[ti];
+                if (task.window == null) return say(
+                    here,
+                    "{s} is the app's task, which runs in no window: name it in starts",
+                    .{task.name},
+                );
             }
             return null;
         }

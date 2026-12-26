@@ -52,6 +52,7 @@ pub fn build(b: *std.Build) void {
         "test/cancel_beside_test.zig",         "test/edit_under_dialog_test.zig",     "test/cancel_waiting_test.zig",
         "test/quit_prefix_test.zig",           "test/open_with_detached_test.zig",    "test/ending_blocked_test.zig",
         "test/started_cancelled_test.zig",     "test/began_after_shown_test.zig",     "test/front_test.zig",
+        "test/everywhere_test.zig",
     }) |path| {
         const tests = b.addTest(.{
             .root_module = b.createModule(.{
