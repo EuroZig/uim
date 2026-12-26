@@ -9901,8 +9901,8 @@ pub fn Simulation(comptime M: type) type {
             /// invariant, of how many.
             came_again: usize,
             measured: usize,
-            /// How many times each shorter history was tried: once where every replay of the
-            /// whole came to it, more where some did not.
+            /// How many times each shorter history was tried, and the last, which writes the
+            /// checks: once where every replay of the whole came to it, more where some did not.
             tries: usize,
             /// How many replays and sessions it ran in all.
             replays: usize,
@@ -9954,8 +9954,10 @@ pub fn Simulation(comptime M: type) type {
         /// hands out the ids of the calls, the runs and the windows anew, and an entry that
         /// names one names the one the same message made, or goes with the messages left out
         /// where none of the rest made it (`Renumber`). What it returns has the
-        /// check of what each of its messages leads to there, and replays to the same invariant
-        /// with the checks held. `violation` stays the caller's.
+        /// check of what each of its messages leads to there, written by a replay that came to
+        /// the same invariant, tried as often as each shorter history, and replays to it with the
+        /// checks held; where no such replay came to it, it returns null. `violation` stays the
+        /// caller's.
         pub fn shrinkHosted(
             gpa: Allocator,
             maker: anytype,
@@ -10082,22 +10084,24 @@ pub fn Simulation(comptime M: type) type {
                 }
             }
 
-            // The checks of what its messages lead to now, and its replay with them held.
+            // The checks of what its messages lead to now, and its replay with them held, tried as
+            // often as each shorter history was: a replay that misses the invariant writes checks
+            // of a course that did not come to it.
             var arena: ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const written = try arena.allocator().dupe(
                 HistoryEntry,
                 typed.clone(arena.allocator(), cur.violation.history),
             );
-            var reached: PointSet = .{};
-            replays += 1;
-            const refreshed = try replayOn(gpa, maker, written, &reached, .{ .checks = .{ .written = written } }) orelse
-                return null;
+            const refreshed = for (0..tries) |_| {
+                var reached: PointSet = .{};
+                replays += 1;
+                const again = try replayOn(gpa, maker, written, &reached, .{ .checks = .{ .written = written } }) orelse
+                    continue;
+                if (sameInvariant(problem, again.problem)) break again;
+                again.deinit();
+            } else return null;
             errdefer refreshed.deinit();
-            if (!sameInvariant(problem, refreshed.problem)) {
-                refreshed.deinit();
-                return null;
-            }
             return .{
                 .violation = refreshed,
                 .came_again = came_again,

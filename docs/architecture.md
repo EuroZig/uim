@@ -1513,7 +1513,10 @@ not compile, and a test asks first and is skipped:
   shorter names a call, a run or a window by 0). The words of what the session sent, in a line
   of the history, keep the ids of the session. Once no run can go, it replays the result once
   more, writing the check of what each message leads to and the revision it went at, so it
-  replays with its checks held, and is written as a kept
+  replays with its checks held; where that replay misses the invariant, it is tried again, as
+  often as each shorter history was, and only where none came to it is the answer null, as for
+  a violation that never came again (`test/history_test.zig`: one that comes in every other
+  replay is made shorter). It is written as a kept
   history (`writeKept`). `Shrunk` holds it with how often the whole came to the invariant, how
   often each shorter one was tried and how many replays it took, at most `most`, 4000. A session
   of 34 messages that puts three times comes to 7: its start and the three puts with their

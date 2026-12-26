@@ -78,6 +78,9 @@ const Core = struct {
     most: ?i64,
     /// The core shows one more put than it has seen: another app core than a session's.
     skews: bool,
+    /// Where it is set, the sessions of the world so far, counted as each begins, and the
+    /// check holds only in every other: a fault that comes in half the replays.
+    begun: ?*u64 = null,
     seen: i64 = 0,
     made: i64 = 0,
 
@@ -127,6 +130,12 @@ const Core = struct {
         return .{ .n = c.made };
     }
 
+    pub fn begin(c: *Core, _: u64) !void {
+        const begun = c.begun orelse return;
+        begun.* += 1;
+        if (begun.* % 2 == 0) c.most = null;
+    }
+
     pub fn check(c: *Core, _: *const S.Simulator, _: *const Rt.Shown, problems: *uim.sim.Problems) !void {
         if (c.most) |most| if (c.seen >= most) try problems.add("the core has seen {d} puts", .{c.seen});
     }
@@ -134,10 +143,18 @@ const Core = struct {
     const Make = struct {
         most: ?i64 = null,
         skews: bool = false,
+        begun: ?*u64 = null,
 
         pub fn make(mk: *const Make, a: Allocator) !*Core {
             const c = try a.create(Core);
-            c.* = .{ .gpa = a, .runtime = undefined, .world = .of(c), .most = mk.most, .skews = mk.skews };
+            c.* = .{
+                .gpa = a,
+                .runtime = undefined,
+                .world = .of(c),
+                .most = mk.most,
+                .skews = mk.skews,
+                .begun = mk.begun,
+            };
             c.runtime = Rt.create(a, .of(c));
             return c;
         }
@@ -493,6 +510,20 @@ test "a violation no replay comes to again is not made shorter" {
     const found = try S.simulateHosted(gpa, io, &planted, 1, 400) orelse return error.TestExpectedViolation;
     defer found.deinit();
     try expect(try S.shrinkHosted(gpa, &fine, &found, .{ .measure = 2 }) == null);
+}
+
+test "a violation that comes in half the replays is made shorter, its last replay tried as often" {
+    const found = try S.simulateHosted(gpa, io, &planted, 1, 400) orelse return error.TestExpectedViolation;
+    defer found.deinit();
+    // Each replay begins a session of the world, and every other keeps the invariant.
+    var begun: u64 = 0;
+    const sometimes: Core.Make = .{ .most = 3, .begun = &begun };
+    const shrunk = try S.shrinkHosted(gpa, &sometimes, &found, .{}) orelse return error.TestExpectedShorter;
+    defer shrunk.deinit();
+    try expectEqual(shrunk.measured / 2, shrunk.came_again);
+    try expect(shrunk.tries > 1);
+    try expect(shrunk.messages() <= S.messagesOf(found.history));
+    try expect(S.sameInvariant(found.problem, shrunk.violation.problem));
 }
 
 test "two problems are of the same invariant where their words are, whatever numbers they name" {
