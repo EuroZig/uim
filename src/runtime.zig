@@ -5602,10 +5602,18 @@ pub fn Runtime(comptime M: type) type {
         fn makeShown(rt: *Self) Broken!*const Shown {
             // While the app decides to quit, and while quitting, the views stay as they are. A
             // dialog the model opens opens once the views that lost their ground are left, and
-            // its condition is checked as any `requires` once it is open.
+            // its condition is checked as any `requires` once it is open: one its `onOpen` made
+            // stop holding is left, and the next whose condition holds opens in its place.
             if (!rt.quits()) for (rt.opened.items) |w| {
                 try rt.leaveViewsThatLostTheirGround(w);
-                if (try rt.openWhatTheModelSays(w)) try rt.leaveViewsThatLostTheirGround(w);
+                for (0..max_steps) |_| {
+                    if (!try rt.openWhatTheModelSays(w)) break;
+                    try rt.leaveViewsThatLostTheirGround(w);
+                } else return rt.broken(print(
+                    rt.scratch.allocator(),
+                    "more than {d} dialogs the model opens in a row whose condition stops holding as they open",
+                    .{max_steps},
+                ));
             };
             _ = rt.shown_arena.reset(.retain_capacity);
             return rt.picture(rt.shown_arena.allocator());

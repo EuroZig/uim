@@ -8,7 +8,8 @@
 //!   menu closes, a dialog stays under it. It closes once its condition stops holding, wherever
 //!   it is, and a view it opened over itself stays.
 //! - One at a time, in the machine's order; a condition that reads the view on top waits for
-//!   another view.
+//!   another view. One whose `onOpen` ends its own condition closes, and the next whose
+//!   condition holds opens in the same message (`flashing`).
 //! - Under a blocking call and under a question it waits, and opens once they end; beside a
 //!   detached call that asks nothing it opens, and the call's question opens over it.
 //! - In a machine that names windows, it opens in the kinds it names, in each window where its
@@ -327,6 +328,88 @@ test "a report late for the step that asked reaches the call while it asks, and 
         stale = stale or course.reached.has(.{ .stale = .Work });
     }
     try expect(stale);
+}
+
+// ---- a dialog whose onOpen ends its own condition ----
+
+/// `Flash` opens where something flashed, and its `onOpen` takes the flash in, so that its
+/// condition stops holding as it opens; `Alert` opens where something is due, after it in the
+/// machine's order.
+pub const flashing: uim.Machine = .{
+    .start = .to(.Home),
+    .state = struct { flash: bool = false, due: bool = false },
+    .conditions = &.{
+        .{ .name = .flash, .reads = &.{.state(.flash)} },
+        .{ .name = .due, .reads = &.{.state(.due)} },
+    },
+    .holds = struct {
+        pub fn flash(is: bool) bool {
+            return is;
+        }
+        pub fn due(is: bool) bool {
+            return is;
+        }
+    },
+    .notifications = &.{.{ .name = .both, .type = Nothing }},
+    .views = &.{
+        .{ .name = .Home, .kind = .main },
+        .{ .name = .Flash, .kind = .dialog, .opens = .{ .when = .flash }, .actions = &.{
+            .{ .name = .seen, .do = .to(.@"Op.Settle") },
+        } },
+        .{ .name = .Alert, .kind = .dialog, .opens = .{ .when = .due }, .actions = &.{
+            .{ .name = .reload, .do = .to(.@"Op.Settle") },
+        } },
+    },
+    .operations = &.{.{ .name = .@"Op.Settle", .mode = .concurrent, .then = .stay }},
+};
+
+const F = uim.Compiled(flashing);
+const FRt = uim.Runtime(F);
+const FOne = @import("one_window.zig").OneWindow(F);
+
+const Flashes = struct {
+    flash: bool = false,
+    due: bool = false,
+    flashed: u32 = 0,
+
+    pub fn state(c: *const Flashes, _: Allocator, _: []const FRt.Running) F.State {
+        return .{ .flash = c.flash, .due = c.due };
+    }
+
+    pub fn onExternal(c: *Flashes, comptime _: F.NotificationKind, _: ?F.WindowRef, _: Nothing) void {
+        c.flash = true;
+        c.due = true;
+    }
+
+    pub fn onOpen(
+        c: *Flashes,
+        comptime view: F.View,
+        _: F.WindowRef,
+        _: F.ViewParamsOf(view),
+        _: F.ErrorHeld(view),
+    ) void {
+        if (view != .Flash) return;
+        c.flash = false;
+        c.flashed += 1;
+    }
+
+    pub fn step(c: *Flashes, _: Allocator, comptime op: F.Operation, _: FRt.StepCall(op), _: ?F.Last(op)) F.Next(op) {
+        c.due = false;
+        return .done;
+    }
+};
+
+test "a dialog its own onOpen closes leaves room for the next whose condition holds, in the same message" {
+    var core: Flashes = .{};
+    const rt = FOne.create(gpa, .of(&core));
+    defer rt.destroy();
+    _ = rt.start();
+    _ = rt.notify(.{ .both = .{} });
+    try expectEqual(1, core.flashed);
+    try expectEqual(2, rt.depth());
+    try expectEqual(.Alert, rt.frameAt(1).view);
+    _ = rt.send(.reload, {}, null);
+    try expectEqual(1, rt.depth());
 }
 
 // ---- windows ----

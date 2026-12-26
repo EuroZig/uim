@@ -516,9 +516,11 @@ work beside the views makes true:
   params, projection or error. Read with the view open, its view is on top.
 - **When it closes.** It `requires` its condition, with `.back`: wherever it is while the
   condition no longer holds, it closes by itself, and a view it opened over itself stays (section
-  3.3). So its actions change the model, through an operation, open a view over it, stay, quit or
-  close the window. No action of it goes `.back`, `.home` or
-  `.replace`s, and no target opens it (section 9): it has no `requires` of its own.
+  3.3). One whose condition the app core's `onOpen` of it ends closes in the message it opened
+  in, and the next whose condition holds opens in its place. So its actions change the model,
+  through an operation, open a view over it, stay, quit or close the window. No action of it goes
+  `.back`, `.home` or `.replace`s, and no target opens it (section 9): it has no `requires` of
+  its own.
 
 **A stack has a bound the machine declares**:
 `max_depth`, the most views the stack of one window holds, its main view counted, 8 where the
