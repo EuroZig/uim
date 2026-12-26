@@ -7348,9 +7348,11 @@ pub fn Simulation(comptime M: type) type {
             }
 
             /// The problem and the whole history, a line each; of a round, the call that runs
-            /// its session again.
+            /// its session again. The first line names the seed of the exploration the round is
+            /// of, as `ExploredScheduled.Failed.format` does, and of a session alone its seed.
             pub fn format(v: HostedViolation, w: *std.Io.Writer) std.Io.Writer.Error!void {
-                try w.print("seed {d}, through a host: {s}\n", .{ v.seed, v.problem });
+                const seed = if (v.round) |r| r.seed else v.seed;
+                try w.print("seed {d}, through a host: {s}\n", .{ seed, v.problem });
                 if (v.round) |r| try r.writeAgain(w, "violation.round.?.turns");
                 if (v.kept) |name| try writeKeptIn(w, name);
                 try w.print("  the history, {d} entries:", .{v.history.len});

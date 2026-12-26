@@ -511,6 +511,31 @@ test "a planted fault is found, named by its round, and its turns and its histor
     try expect(std.mem.indexOf(u8, out.written(), "courseTurns(gpa, &maker, violation.round.?.turns, ") != null);
 }
 
+test "the report of a violation of an exploration starts with the seed its round is of" {
+    if (!Scheduled.supported) return error.SkipZigTest;
+    const explored = try S.exploreScheduled(gpa, io, &planted, &.{ 6, 7 }, budget);
+    defer explored.deinit();
+    const found = explored.violation orelse return error.TestExpectedViolation;
+    const round = found.round orelse return error.TestExpectedRound;
+    // The seed of the round's session is another, which the report doesn't start with.
+    try expect(found.seed != round.seed);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try out.writer.print("{f}", .{found});
+    const head = try std.fmt.allocPrint(gpa, "seed {d}, through a host: ", .{round.seed});
+    defer gpa.free(head);
+    try expect(std.mem.startsWith(u8, out.written(), head));
+    // As the report of each other seed that ended at a violation does.
+    for (explored.others) |f| {
+        var each: std.Io.Writer.Allocating = .init(gpa);
+        defer each.deinit();
+        try each.writer.print("{f}", .{f});
+        const its = try std.fmt.allocPrint(gpa, "seed {d}, through a host: ", .{f.round.seed});
+        defer gpa.free(its);
+        try expect(std.mem.startsWith(u8, each.written(), its));
+    }
+}
+
 test "the same seeds and budget reach the same points, with the same prefixes, and end at the same violation" {
     if (!Scheduled.supported) return error.SkipZigTest;
     const a = try S.exploreScheduled(gpa, io, &fine, &.{ 4, 5 }, budget);
