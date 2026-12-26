@@ -4598,14 +4598,17 @@ pub fn Runtime(comptime M: type) type {
         /// Begins the calls that waited for one of their subject and may go
         /// on now, the oldest first. One that ends at its first step ends
         /// here: a blocking or detached one goes where its mode says, which
-        /// is the event returned; a background one is the app core's.
+        /// is the event returned, shown again where a call began after it.
         fn beginWaiting(rt: *Self) Broken!?Event {
             var event: ?Event = null;
+            // A call began or ended since `event` was made, which it doesn't show.
+            var since = false;
             outer: while (true) {
                 // Each call that goes on changes the calls held: the loop begins again after it.
                 for (rt.held.items) |box| {
                     if (box.turn != .waiting) continue;
                     if (rt.turnTaken(box)) continue;
+                    since = true;
                     const went = rt.advance(box, null);
                     if (went == .going) continue :outer;
                     rt.unlist(box);
@@ -4613,6 +4616,7 @@ pub fn Runtime(comptime M: type) type {
                     if (box.request.call.id == rt.quit_call) {
                         event = try rt.decided(went);
                         if (over(event)) return event;
+                        since = false;
                         continue :outer;
                     }
                     try rt.endedTask(box, false);
@@ -4621,10 +4625,12 @@ pub fn Runtime(comptime M: type) type {
                         event = try rt.ended(box, went);
                         // The session is over: the calls that wait stay as they are.
                         if (over(event)) return event;
+                        since = false;
                     } else rt.unrouted(box.request.call.op, went);
                     continue :outer;
                 }
-                return event;
+                const made = event orelse return null;
+                return if (since and made == .shown) try rt.snapshot() else made;
             }
         }
 
@@ -5261,7 +5267,8 @@ pub fn Runtime(comptime M: type) type {
                                 const cause = print(a, "{t} was stopped before it began", .{op});
                                 const stopped: OpError = .{ .name = .Cancelled, .cause = cause };
                                 rt.app.vtable.applyError(rt.app.ptr, call, box, stopped);
-                                return begun orelse try rt.snapshot();
+                                // What `applyError` changed is shown, which `begun` was made before.
+                                return try rt.snapshot();
                             };
                         }
                         rt.holdInBackground(box);

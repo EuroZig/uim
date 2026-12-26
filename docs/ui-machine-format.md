@@ -1261,7 +1261,8 @@ effect never shows on one the call asked for after it; one of a step it has not 
 **The calls of one subject that write it run one at a time.** A call whose subject equals that of
 a writer that has begun waits for it to end before its first step is asked for, so no other
 writer's effect comes between two steps of one call. The writers of a subject begin in the order
-they were made, and a call without a subject waits for none. A concurrent writer that a newer
+they were made, and a call without a subject waits for none. Those that begin in one message
+begin before its event is made, which shows each as it is after them. A concurrent writer that a newer
 call of its subject replaced takes no further step, but holds the turn of its subject until its
 effect in flight ends. The runtime compares subjects by their values, so a subject is made of values that can be
 compared, and copied: the runtime copies a call's subject into the call's arena when the call is
