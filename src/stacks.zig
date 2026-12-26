@@ -19,7 +19,9 @@
 //!   no window, and, while a detached call holds the slot, those that could
 //!   start a blocking or detached operation. While a blocking call holds it,
 //!   none is, but while it asks (below). So is every action of a view that only
-//!   transient views cover, from the stack with the views over it closed.
+//!   transient views cover, from the stack with the views over it closed. An
+//!   action an edit sends (`on_edit`) is taken from the view nearest the top
+//!   with its form, the views over it open, where none of them is a question.
 //! - A condition holds or doesn't: every case of a route and its `otherwise`
 //!   are taken, and the `requires` of each open view fails, which leaves the
 //!   view where it is, the views over it staying.
@@ -302,6 +304,29 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
             return false;
         }
 
+        /// The actions an edit sends (`on_edit`) of each view under the top of the stack at `at`
+        /// that is the nearest the top with its form, taken as the runtime takes them: with the
+        /// views over it open, where none of them is a question. The top view's are among its
+        /// actions.
+        fn edited(e: *Self, at: At, slot: Call) void {
+            const t = e.t;
+            var j = at.len - 1;
+            while (j > 0) {
+                j -= 1;
+                const view = &t.views[e.stack[j]];
+                if (e.asked(e.stack[j + 1])) return;
+                const form = view.form orelse continue;
+                const nearest = for (e.stack[j + 1 .. at.len]) |v| {
+                    if (t.views[v].form == form) break false;
+                } else true;
+                if (!nearest) continue;
+                for (view.accepts) |info| {
+                    if (info.def.on_edit == null or info.app or (slot.op != none and info.exclusive)) continue;
+                    e.go(at, info.def.do, e.thenOf(info.def.then), none);
+                }
+            }
+        }
+
         /// Is a dialog the model opens open in the stack at `at`?
         fn modelOpened(e: *const Self, at: At) bool {
             for (e.stack[0..at.len]) |v| if (m.openedOf(e.t, v) != null) return true;
@@ -483,10 +508,14 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
                     var under = at;
                     under.len = covered + 1;
                     for (t.views[e.stack[covered]].accepts) |info| {
-                        if (info.app or info.def.question != null or (slot.op != none and info.exclusive)) continue;
+                        if (info.app or info.def.question != null or info.def.on_edit != null) continue;
+                        if (slot.op != none and info.exclusive) continue;
                         e.go(under, info.def.do, e.thenOf(info.def.then), none);
                     }
                 }
+                // An edit of a form sends the actions of the view nearest the top with the form,
+                // the views over it staying, where none of them is a question.
+                if (resumes == 0) e.edited(at, slot);
                 // The `requires` of each open view fails, and the view is left where it is.
                 for (0..at.len) |j| if (t.views[e.stack[j]].requires != null) e.leave(at, j);
                 // At the end of a message, a dialog the model opens opens over the stack where no

@@ -2487,7 +2487,9 @@ every way what the tables don't say:
 
 - **Actions.** Every action the top view accepts is taken, but the app's, which act in no
   window, and every action of a view that only transient views cover, from the stack with the
-  views over it closed. While a detached call holds the slot of the window, the actions that could start a
+  views over it closed. An action an edit sends (`on_edit`) is taken from the view nearest the
+  top with the form, the views over it open, where none of them is a question.
+  While a detached call holds the slot of the window, the actions that could start a
   blocking or detached operation are not (section 5.2); while a blocking call holds it, none is,
   but while it asks (below).
 - **Conditions.** A condition holds or doesn't: every case of a route and its `otherwise` are
