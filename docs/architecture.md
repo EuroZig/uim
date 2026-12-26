@@ -1499,8 +1499,16 @@ not compile, and a test asks first and is skipped:
   again from the longest, as messages that only go together, a view opened and closed again
   before a message sent stale to the revision between, may go now. A replay of a history with
   entries left out sends an action and an edit at the revision their window shows then, as the
-  session would on the view before it, but one sent stale on purpose, and reads no check of a
-  message. It hands out the ids of the calls, the runs of sources and the windows anew, as the
+  session would on the view before it, one sent stale on purpose at the revision before that,
+  and reads no check of a message. What a message of the session's own must lead to is worked
+  out anew there, from the last shown event and the runtime's quit, as the session works it out
+  as it chooses it: an action goes where the window or the app offers it, a misuse where it
+  does not, an edit to an open form of a window whose close doesn't wait, refused as busy while
+  a quit waits. One the session could not have sent where the replay is, as an action no view
+  offers while a call the result left out runs, is a violation of its own, and the shorter
+  history does not count: it ends at no refusal of a message no session sends
+  (`test/history_test.zig`: a world that says what a refusal as busy says keeps both results of
+  its puts). It hands out the ids of the calls, the runs of sources and the windows anew, as the
   runtime does, one after the other: an entry that names one, a message or a hook of the world,
   names the one the same message made at the same place among those it made, which the replay
   before learned of each message. So a run that leaves out a call before a message that names a
@@ -1512,7 +1520,8 @@ not compile, and a test asks first and is skipped:
   names no call that is none (`test/history_test.zig`: no entry of a session of puts made
   shorter names a call, a run or a window by 0). The words of what the session sent, in a line
   of the history, keep the ids of the session. Once no run can go, it replays the result once
-  more, writing the check of what each message leads to and the revision it went at, so it
+  more, writing the check of what each message leads to, the revision it went at and what a
+  message of the session's own must lead to, so it
   replays with its checks held; where that replay misses the invariant, it is tried again, as
   often as each shorter history was, and only where none came to it is the answer null, as for
   a violation that never came again (`test/history_test.zig`: one that comes in every other

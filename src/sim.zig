@@ -10009,7 +10009,10 @@ pub fn Simulation(comptime M: type) type {
         /// kept, and where one went, the runs from the longest again. A replay without them
         /// hands out the ids of the calls, the runs and the windows anew, and an entry that
         /// names one names the one the same message made, or goes with the messages left out
-        /// where none of the rest made it (`Renumber`). What it returns has the
+        /// where none of the rest made it (`Renumber`). What a message of the session's own must
+        /// lead to is worked out anew in each replay, and one the session could not have sent
+        /// where the replay is ends it at a violation of its own (`Replay.anew`). What it returns
+        /// has the expectation of each of its messages and the
         /// check of what each of its messages leads to there, written by a replay that came to
         /// the same invariant, tried as often as each shorter history, and replays to it with the
         /// checks held; where no such replay came to it, it returns null. `violation` stays the
@@ -10392,8 +10395,12 @@ pub fn Simulation(comptime M: type) type {
                         world.vtable.begin(world.ptr, s.world) catch |e| return sim.hookFailed("begin", e);
                     },
                     .message => |message| {
+                        const own = if (r.checks == .held) message.own else try r.anew(message);
                         const input = r.rebased(message);
-                        if (r.checks == .written) r.checks.written[r.at - 1].message.input = input;
+                        if (r.checks == .written) {
+                            r.checks.written[r.at - 1].message.input = input;
+                            r.checks.written[r.at - 1].message.own = own;
+                        }
                         if (r.renumber) |n| n.out[r.at - 1].message.input = input;
                         sim.hear(input, r.last);
                         const ev = input.to(rt);
@@ -10414,7 +10421,7 @@ pub fn Simulation(comptime M: type) type {
                         }
                         try sim.ledHosted(ev, started, r.last);
                         if (ev == .shown) r.last = try r.pictures.keep(r.last, ev.shown);
-                        if (message.own) |own| if (!own.between) try judge(sim, own.sent, ev);
+                        if (own) |o| if (!o.between) try judge(sim, o.sent, ev);
                         if (ev == .failed) {
                             const failed = ev.failed;
                             return sim.violate("the machine failed: {t} — {s}", .{ failed.reason, failed.cause });
@@ -10489,18 +10496,74 @@ pub fn Simulation(comptime M: type) type {
                 }
             }
 
+            /// What a message of the session's own answers to where a history some entries were
+            /// left out of is replayed (`Checks.ignored`, `.written`): what the session would
+            /// expect of it in the state the replay is in, which the messages left out changed,
+            /// as it would choose it on the last shown event. An action is sent where the window,
+            /// or the app, offers it, as a misuse where it does not, and an edit to an open form
+            /// of a window whose close doesn't wait, refused as busy while a quit waits; one the
+            /// session could not have sent there takes the replay off every course a session
+            /// takes, and is a violation of its own. One another event came between is held to
+            /// nothing, as in the session.
+            fn anew(r: *const Replay, message: anytype) Err!?Own {
+                const own = message.own orelse return null;
+                if (own.between) return own;
+                var sent = own.sent;
+                const rt = r.sim.rt;
+                const could = switch (message.input) {
+                    .send => |x| send: {
+                        if (sent.expect == .any) break :send true;
+                        const shown = r.last orelse break :send false;
+                        const w: ?*const OpenWindow = if (x.window) |id|
+                            shown.window(id) orelse break :send false
+                        else
+                            null;
+                        const offers = contains(if (w) |open| open.actions else shown.app_actions, x.action);
+                        break :send if (sent.expect == .unavailable) !offers and w != null else offers;
+                    },
+                    .edit => |x| edit: {
+                        if (comptime !has_forms) unreachable;
+                        if (sent.expect != .taken and sent.expect != .busy) break :edit true;
+                        const shown = r.last orelse break :edit false;
+                        const w = shown.window(x.window) orelse break :edit false;
+                        const form = std.meta.activeTag(x.fields);
+                        const open = for (w.stack) |*v| {
+                            if (M.formOf(v.view) == form) break true;
+                        } else false;
+                        if (!open or w.closing) break :edit false;
+                        const quitting = switch (rt.quitPhase()) {
+                            .none => false,
+                            .deciding => !(Simulator.quitAsksIn(shown, w) and M.formOf(w.top().?.view) == form),
+                            .waiting => true,
+                        };
+                        sent.expect = if (quitting) .busy else .taken;
+                        break :edit true;
+                    },
+                    .notify => notify: {
+                        if (sent.expect != .taken and sent.expect != .busy) break :notify true;
+                        sent.expect = if (rt.quitPhase() != .none) .busy else .taken;
+                        break :notify true;
+                    },
+                    else => true,
+                };
+                if (!could) return r.sim.violate("replayed, the session could not have sent the message of entry " ++
+                    "{d} where it goes: the history is of no course a session takes", .{r.at});
+                return .{ .sent = sent, .between = false };
+            }
+
             /// The message of `message` as the replay sends it. Replaying a history some entries
             /// were left out of (`Checks.ignored`, `.written`), an action or an edit the session
             /// sent at the revision its window showed goes at the revision the window shows now,
             /// which the messages left out changed: as the session would send it on the view
-            /// before it. One the session sent stale on purpose stays as it was.
+            /// before it. One the session sent stale on purpose goes at the revision before it.
             fn rebased(r: *const Replay, message: anytype) Rt.Input {
                 var input = message.input;
                 if (r.checks == .held) return input;
-                if (message.own) |own| if (own.sent.expect == .stale) return input;
+                const stale = if (message.own) |own| own.sent.expect == .stale else false;
                 switch (input) {
                     .send => |*x| if (x.revision != null) if (x.window) |w| {
-                        x.revision = r.sim.rt.revisionOf(w) orelse x.revision;
+                        const now = r.sim.rt.revisionOf(w) orelse return input;
+                        x.revision = if (stale) now - 1 else now;
                     },
                     .edit => |*x| if (x.revision != null) {
                         x.revision = r.sim.rt.revisionOf(x.window) orelse x.revision;

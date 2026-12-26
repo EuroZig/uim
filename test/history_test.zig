@@ -81,6 +81,9 @@ const Core = struct {
     /// Where it is set, the sessions of the world so far, counted as each begins, and the
     /// check holds only in every other: a fault that comes in half the replays.
     begun: ?*u64 = null,
+    /// The world's check, once the core has seen two puts, says what a session says of a put
+    /// offered and refused as busy (`mimicked`).
+    mimics: bool = false,
     seen: i64 = 0,
     made: i64 = 0,
 
@@ -138,12 +141,14 @@ const Core = struct {
 
     pub fn check(c: *Core, _: *const S.Simulator, _: *const Rt.Shown, problems: *uim.sim.Problems) !void {
         if (c.most) |most| if (c.seen >= most) try problems.add("the core has seen {d} puts", .{c.seen});
+        if (c.mimics and c.seen >= 2) try problems.add(mimicked, .{});
     }
 
     const Make = struct {
         most: ?i64 = null,
         skews: bool = false,
         begun: ?*u64 = null,
+        mimics: bool = false,
 
         pub fn make(mk: *const Make, a: Allocator) !*Core {
             const c = try a.create(Core);
@@ -154,6 +159,7 @@ const Core = struct {
                 .most = mk.most,
                 .skews = mk.skews,
                 .begun = mk.begun,
+                .mimics = mk.mimics,
             };
             c.runtime = Rt.create(a, .of(c));
             return c;
@@ -166,6 +172,9 @@ const planted: Core.Make = .{ .most = 3 };
 const skewed: Core.Make = .{ .most = 3, .skews = true };
 
 const fault = "the core has seen ";
+
+/// What a session says of a put it sent where it was offered, and the runtime refused as busy.
+const mimicked = "put was available in Home but rejected: busy (waiting for Op.Put)";
 
 /// Prints the numbers the comments of the tests give.
 const show = false;
@@ -488,6 +497,38 @@ test "a shorter history leaves out what the world did for a call no message of i
             return error.TestExpectedViolation;
         defer again.deinit();
         try expect(S.sameInvariant(found.problem, again.problem));
+    }
+    try expect(shrunk_any);
+}
+
+test "a shorter history ends at no message the session could not have sent where it ends" {
+    if (!Scheduled.supported) return error.SkipZigTest;
+    // The world's check says, once the core has seen two puts, what a session says of a put it
+    // was offered and that was refused as busy. Each effect is the shell's, so a put's result is
+    // a message: left out, the second put goes while the first runs, where no view offers it,
+    // and the runtime refuses it as busy. A session would not send it there, so the shorter
+    // history is no course it takes, and the history keeps both results.
+    const mimics: Core.Make = .{ .mimics = true };
+    const options: uim.sim.Options = .{ .shell_chance = 1 };
+    var shrunk_any = false;
+    for (1..17) |seed| {
+        const course = try S.courseScheduledWith(gpa, &mimics, seed, 400, options);
+        const found = course.violation() orelse continue;
+        defer found.deinit();
+        if (!std.mem.eql(u8, found.problem, mimicked)) continue;
+        const shrunk = try S.shrinkHosted(gpa, &mimics, &found, .{}) orelse return error.TestExpectedShorter;
+        defer shrunk.deinit();
+        shrunk_any = true;
+        const results = try resultIds(gpa, shrunk.violation.history);
+        defer gpa.free(results);
+        if (results.len < 2) {
+            std.debug.print("seed {d}, shrunk to a refusal: {f}\n", .{ seed, shrunk.violation });
+            return error.TestUnexpectedRefusal;
+        }
+        const again = try S.replayHosted(gpa, &mimics, shrunk.violation.history) orelse
+            return error.TestExpectedViolation;
+        defer again.deinit();
+        try expectEqualStrings(mimicked, again.problem);
     }
     try expect(shrunk_any);
 }
