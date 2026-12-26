@@ -2324,7 +2324,8 @@ pub fn Compiled(comptime d: def.Machine) type {
 
             /// Does the fact `n`, a condition read as a `requires` is, hold in `view` where each
             /// variable of `vars` has the value at its place in `at`? One whose function takes
-            /// a `T` where the value is null doesn't, as it is not called.
+            /// a `T` where the value is null, or the answer `A` of a projection whose param is
+            /// null, doesn't, as it is not called.
             fn factHolds(
                 comptime n: def.Name,
                 comptime view: View,
@@ -2340,8 +2341,11 @@ pub fn Compiled(comptime d: def.Machine) type {
                     }
                     const k = varOf(vars, r).?;
                     const value = valueAt(vars[k].T, at[k]);
+                    // A value that may be null where the function can't take its null, as
+                    // `holds` reads it: the `?A` of a projection whose answer is `A`, which may
+                    // itself be an optional.
                     const Arg = @TypeOf(args[i]);
-                    const unwrap = @typeInfo(@TypeOf(value)) == .optional and @typeInfo(Arg) != .optional;
+                    const unwrap = @typeInfo(@TypeOf(value)) == .optional and !takesNull(r, Arg);
                     if (@TypeOf(value) != Arg and unwrap) {
                         args[i] = value orelse return false;
                     } else args[i] = value;

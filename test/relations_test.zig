@@ -182,6 +182,61 @@ const Menus = uim.Compiled(.{
     .relations = &.{.{ .always = .editedNoteIsChange }},
 });
 
+/// A menu of a note that may be none, whose mark the app core answers, null for a note it
+/// marks with nothing: the menu requires an edited note, and a note that is edited is a change
+/// of the reader's. The requires and the relation take the mark as the `?Mark` it is answered
+/// as, which they are not asked for where the note is null.
+pub const Mark = enum { edited, read };
+pub const MaybeEntry = struct { note: ?[]const u8 = null };
+
+pub const marked_conditions = struct {
+    pub fn canSave(changes: bool, account: Account) uim.Holds(SaveWithheld) {
+        return menu_conditions.canSave(changes, account);
+    }
+
+    pub fn noteEdited(mark: ?Mark) bool {
+        return mark == .edited;
+    }
+
+    pub fn editedNoteIsChange(mark: ?Mark, changes: bool) bool {
+        return mark != .edited or changes;
+    }
+};
+
+const MarkedMenus = uim.Compiled(.{
+    .start = .to(.Home),
+    .state = struct { reader: struct { account: Account = .member, hasChanges: bool = false } = .{} },
+    .projections = &.{.{ .name = .noteMark, .of = .param(.note), .type = ?Mark }},
+    .global = &.{.{ .name = .saveAll, .do = .stay, .when = .canSave }},
+    .views = &.{
+        .{
+            .name = .Home,
+            .kind = .main,
+            .global = true,
+            .actions = &.{.{ .name = .noteMenu, .do = .to(.NoteMenu), .payload = MaybeEntry }},
+        },
+        .{
+            .name = .NoteMenu,
+            .kind = .menu,
+            .global = true,
+            .params = MaybeEntry,
+            .requires = .{ .holds = .noteEdited, .otherwise = .back },
+            .actions = &.{.{ .name = .close, .do = .back }},
+        },
+    },
+    .conditions = &.{
+        .{
+            .name = .canSave,
+            .reads = &.{ .state(.@"reader.hasChanges"), .state(.@"reader.account") },
+            .why = SaveWithheld,
+        },
+        .{ .name = .noteEdited, .reads = &.{.projection(.noteMark)} },
+        .{ .name = .editedNoteIsChange, .reads = &.{ .projection(.noteMark), .state(.@"reader.hasChanges") } },
+    },
+    .holds = marked_conditions,
+    .relations = &.{.{ .always = .editedNoteIsChange }},
+});
+
 /// A machine whose condition reads more values than the trial counts: three shelves of eight
 /// places each and the account, 1536 combinations. Publish is withheld from a guest, from one
 /// signed out, and where every shelf is at its first place. PublishView requires a draft, and
@@ -370,6 +425,22 @@ test "the relation leaves out the reasons DraftView's requires rules out with it
 
 test "a relation of a projection and the state leaves out a reason the menu's requires rules out with it" {
     const S = uim.sim.Simulation(Menus);
+    const no_changes: S.Point = .{ .reason = .{ .view = .NoteMenu, .reason = .{ .canSave = .noChanges } } };
+    const not_member: S.Point = .{ .reason = .{ .view = .NoteMenu, .reason = .{ .canSave = .notMember } } };
+    var found: [2]bool = .{ false, false };
+    for (S.points) |p| {
+        if (std.meta.eql(p, no_changes)) found[0] = true;
+        if (std.meta.eql(p, not_member)) found[1] = true;
+    }
+    try expectEqual([2]bool{ false, true }, found);
+    try expectEqualStrings(
+        "the relation editedNoteIsChange, with the requires of NoteMenu",
+        comptime S.whyNoPoint(no_changes).?,
+    );
+}
+
+test "a relation and a requires that take an optional answer of a param the view holds as an optional" {
+    const S = uim.sim.Simulation(MarkedMenus);
     const no_changes: S.Point = .{ .reason = .{ .view = .NoteMenu, .reason = .{ .canSave = .noChanges } } };
     const not_member: S.Point = .{ .reason = .{ .view = .NoteMenu, .reason = .{ .canSave = .notMember } } };
     var found: [2]bool = .{ false, false };
