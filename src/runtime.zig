@@ -3250,11 +3250,14 @@ pub fn Runtime(comptime M: type) type {
 
         /// The action `action` an edit sends, taken by the view at `at` of the stack of `w` with
         /// `payload`, the value edited, as a send takes it, but that nothing over the view closes:
-        /// the event it led to, or null where it is not available and nothing was taken.
+        /// the event it led to, or null where it is not available and nothing was taken. Under a
+        /// question it is kept out: the window waits for the person, and nothing opens over the
+        /// view a call asks with.
         fn editAction(rt: *Self, w: *Window, at: usize, action: M.Action, payload: M.Payload) Broken!?Event {
             const frame = w.stack.held[at].frame;
             const info = findAction(frame.view, action) orelse return rt.broken("an edit's action its view lacks");
             Always.at(.edit_action_is_sent_by_an_edit, info.def.on_edit != null and !info.app);
+            for (w.stack.held[at + 1 .. w.stack.len]) |fb| if (asksWith(fb.frame.view)) return null;
             if (rt.refusalAt(w, at, info, rt.liveState()) != null) return null;
             var context = windowContext(w);
             typed.merge(&context, frame.params);

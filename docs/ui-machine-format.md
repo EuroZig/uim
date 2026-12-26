@@ -601,8 +601,9 @@ field in `on_edit`:
   and nothing over it closes.
 - **Where it isn't available, the edit stands.** Where its `when` doesn't hold, or a call keeps
   the actions of the window out, the edit is applied and nothing is taken, and nothing is
-  `Rejected`. An edit the runtime refuses takes nothing, and while the app decides to quit an
-  edit takes none.
+  `Rejected`. So it is under a view a call asks with: the window waits for the person, and
+  nothing opens over the question. An edit the runtime refuses takes nothing, and while the app
+  decides to quit an edit takes none.
 - **It doesn't navigate.** Its `do` is `.stay`, a concurrent operation whose `then` (its own or
   the action's) stays, or a route whose ways do, so the view typed into stays in front. An error
   of its call at once follows its route, as for any action (section 5.2).
