@@ -6383,6 +6383,9 @@ pub fn Simulation(comptime M: type) type {
             aimed: std.bit_set.Static(aim_slots) = .empty,
             /// The number of the message that runs, counted from 1; 0 between messages.
             now: u32 = 0,
+            /// The session sent its budget and came to its place: it ends there, and what a call
+            /// asks for comes after the place `now` names (`Session.counted`).
+            ending: bool = false,
             /// For each point, whether the maker names it as one no round can reach (`namedBy`):
             /// it counts as reached wherever the explorer chooses by what was reached.
             never: *const [layout.len]bool,
@@ -6697,7 +6700,7 @@ pub fn Simulation(comptime M: type) type {
             fn asks(ex: *Explorer, effect: M.Effect) void {
                 if (ex.now == 0) return;
                 const first = &ex.requested[@backingInt(effect)];
-                if (first.* == 0) first.* = ex.now;
+                if (first.* == 0) first.* = ex.now + @intFromBool(ex.ending);
             }
 
             /// Did this round or an earlier one reach `p`?
@@ -8313,11 +8316,15 @@ pub fn Simulation(comptime M: type) type {
             /// Tells an exploration the place of what the session reaches from now on: where it
             /// comes to choose with as many messages chosen as now, or, once it came there, with
             /// one more. The session of its turns with that many messages as its budget reaches
-            /// it before it ends.
+            /// it before it ends. Once it came to the place of its budget, what it reaches comes
+            /// of its own end, which the session of that budget takes too: the place stays, and
+            /// what a call asks for comes after it, where a round that goes on from it chooses.
             fn counted(s: *Session) void {
                 const ex = s.sim.explorer orelse return;
-                const place = if (s.arrived > s.sent) s.sent + 1 else s.sent;
+                const ending = s.arrived > s.sent and s.sent >= s.budget;
+                const place = if (s.arrived > s.sent and !ending) s.sent + 1 else s.sent;
                 ex.now = @intCast(place + 1);
+                ex.ending = ending;
             }
 
             /// The budget is sent: the session sends a quit of its own, and ends at `finished`.

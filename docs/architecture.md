@@ -1343,7 +1343,10 @@ not compile, and a test asks first and is skipped:
 
 - **Places.** A session tells the exploration the place of what it reaches: where it comes to
   choose its next message with as many messages chosen as now, or with one more once it came
-  there. A point is kept with the place where a session reached it first: its prefix
+  there; once it came to the place of its budget, what it reaches in its own quit and the end
+  that follows keeps that place, as the session of that budget ends so too, and an effect a call
+  asks for there counts as asked for after the place, where a round that goes on from it
+  chooses instead. A point is kept with the place where a session reached it first: its prefix
   (`Prefix`) is the turns before that place and the place, and the session of those turns with
   the place as its budget reaches the point before it ends. A shorter prefix that reaches it
   later takes its place: one whose round replays fewer messages, a script's among them

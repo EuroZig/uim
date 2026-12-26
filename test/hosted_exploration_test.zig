@@ -439,6 +439,8 @@ test "each point's prefix, a place of a session of turns, runs again to the poin
     var deepest: usize = 0;
     for (explored.coverage.reached) |r| {
         deepest = @max(deepest, r.prefix.turns.len);
+        // A place the round came to: its budget's messages after its last turn, or fewer.
+        try expect(r.prefix.at <= r.prefix.turns[r.prefix.turns.len - 1].at + budget.messages);
         // The session of the turns with the place as its budget reaches the point before it ends.
         const course = try S.courseTurns(gpa, &fine, r.prefix.turns, r.prefix.at, .{});
         defer course.deinit();
