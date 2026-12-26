@@ -1227,9 +1227,12 @@ seed gives (**On a scheduler**, below):
   change from outside, what the world was asked a run posts, the calls handed, and each check.
   `replayHosted(gpa, &maker, history)` runs it on a fresh core and world on the caller's thread,
   and checks where the session checked: a violation prints its history (`HostedViolation`),
-  which replays to the same violation, every time, but for "every task waits" on a scheduler
-  (below), which no replay on one thread reaches: its history replays up to where the tasks
-  waited.
+  which replays to the same violation, every time, but for four that come of what a history
+  doesn't hold: "every task waits" on a scheduler (below), which no replay on one thread
+  reaches; "did not finish within N messages after its budget", which only the session's budget
+  counts; "the script can't take its step", which only its script says; and "round N by another
+  course", which only the round that kept its prefix says. The history of one of them replays
+  up to where the session stood, and `shrinkHosted` makes none of them shorter.
 - **On a scheduler.** `sim.Scheduled` (`src/scheduled.zig`) is an `std.Io` made with a seed, for
   threading and the time and nothing else.
   The host does all of its threading through its `Io`, so it runs on this one as it is: every
@@ -1480,7 +1483,8 @@ not compile, and a test asks first and is skipped:
   round's number, the turns of its session and its budget of messages and options, and the
   script it took first where it took one (`InRound.script`): `courseTurns` with them, or
   `courseScriptTurns` with the maker's script, takes the same course to it, and its history
-  replays to it (`replayHosted`). It is made shorter on request (**Made shorter**, below).
+  replays to it (`replayHosted`), but for the four **The history** names. It is made shorter on
+  request (**Made shorter**, below).
 - **Made shorter.** `shrinkHosted(gpa, &maker, &violation, .{})` makes the history of a
   violation of a session through a host, of real threads, a scheduler or a round, shorter by
   replays while the same invariant fails, one whose problem has the same words whatever numbers

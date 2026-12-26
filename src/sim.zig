@@ -59,12 +59,13 @@
 //! event it is handed and around every hook of the world, the same seed takes the same course, and
 //! a session in which every task waits ends as a violation that says who waits for what. Either
 //! way the session keeps a history, which `replayHosted` replays on one thread to the same
-//! violation. A session on a scheduler takes turns (`Turn`, `courseTurns`): from where it comes to
-//! choose its next message with a number chosen, its generators are another seed's. It may take
-//! the steps of a script first (`Script`, `courseScript`), named by what they are: an action sent,
-//! an edit, an effect ended as aimed or with an error, an effect held in flight past the script, a
-//! change from outside, a wait until the calls have ended; one it can't take ends it as a
-//! violation that names the step.
+//! violation, but for four that come of what a history doesn't hold (`replayHosted`). A session
+//! on a scheduler takes turns (`Turn`, `courseTurns`): from where it comes to choose its next
+//! message with a number chosen, its generators are another seed's. It may take the steps of a
+//! script first (`Script`, `courseScript`), named by what they are: an action sent, an edit, an
+//! effect ended as aimed or with an error, an effect held in flight past the script, a change from
+//! outside, a wait until the calls have ended; one it can't take ends it as a violation that names
+//! the step.
 //!
 //! `exploreScheduled` explores with such sessions: a round goes on from the place of a session
 //! where it reached something new (`Prefix`), or from the end of a script the maker declares,
@@ -80,7 +81,8 @@
 //! a `Coverage` of all of them: the points a seed reached, each with the shortest prefix, how many
 //! seeds reached it and the seed of its prefix, and those every seed missed, which
 //! `Coverage.writeMissed` writes with why a stale point no call could reach is missed. A violation is not
-//! made shorter: its turns run its session again to it, and its history replays to it.
+//! made shorter: its turns run its session again to it, and its history replays to it, but for the
+//! four `replayHosted` names.
 //!
 //! A session through a host records the messages of its runtime as a message log holds them
 //! (message_log.zig), and once it ended keeping every invariant, it is replayed through that log
@@ -7271,7 +7273,8 @@ pub fn Simulation(comptime M: type) type {
 
             /// The round of an exploration a violation was found in: the session of its turns,
             /// with as many messages and the options, takes the same course to it
-            /// (`courseTurns`), and its history replays to it (`replayHosted`).
+            /// (`courseTurns`), and its history replays to it (`replayHosted`), but for the four
+            /// violations that come of what a history doesn't hold.
             pub const InRound = struct {
                 /// The seed of the exploration.
                 seed: u64,
@@ -8611,8 +8614,10 @@ pub fn Simulation(comptime M: type) type {
         /// the runtime tells its recorder and its probe, and the world's `check`, and the answer
         /// to a message of its own where no other event came between. Each hook of the world runs
         /// under one lock, one at a time. Returns the violation, with the history that
-        /// `replayHosted` replays to it. On an `Io` of real threads the same seed may take another
-        /// course; `simulateScheduled` runs the session on one where it takes the same.
+        /// `replayHosted` replays to it, or up to it for one that comes of what a history doesn't
+        /// hold, as the one past `Options.ending`. On an `Io` of real threads the same seed may
+        /// take another course; `simulateScheduled` runs the session on one where it takes the
+        /// same.
         pub fn simulateHosted(gpa: Allocator, io: std.Io, maker: anytype, seed: u64, budget: usize) !?HostedViolation {
             return simulateHostedWith(gpa, io, maker, seed, budget, .{});
         }
@@ -9045,7 +9050,8 @@ pub fn Simulation(comptime M: type) type {
         ///
         /// A violation names its round and the turns of its session, which `courseTurns` runs
         /// again to the same violation, and holds the session's history, which `replayHosted`
-        /// replays to it and `shrinkHosted` makes shorter. A seed of `seeds` runs on a thread of
+        /// replays to it and `shrinkHosted` makes shorter, but for the four that come of what a
+        /// history doesn't hold (`replayHosted`). A seed of `seeds` runs on a thread of
         /// `io` of its own, each with its own schedulers, cores and worlds, and a list of one on
         /// the caller's thread. A seed on a thread of its own allocates from a
         /// `std.heap.SafeAllocator` of its own over `std.heap.smp_allocator`, so that no seed
@@ -9834,7 +9840,13 @@ pub fn Simulation(comptime M: type) type {
         /// on the caller's thread: each message to the runtime and each hook of the world where
         /// the session ran it, an `execute` with its effect's request and subject, and the
         /// invariants checked where it checked them. The violation, if one holds, with the
-        /// history up to it: a violation's history replays to the same violation.
+        /// history up to it: a violation's history replays to the same violation, but for four
+        /// that come of what a history doesn't hold, whose history replays up to where the
+        /// session stood and keeps every invariant there: "every task waits", which only tasks
+        /// that wait on one another on a scheduler reach; "did not finish within N messages after
+        /// its budget", which only the session's budget counts; "the script can't take its
+        /// step", which only its script says; and "round N by another course", which only the
+        /// round that kept its prefix says. `shrinkHosted` makes none of them shorter.
         pub fn replayHosted(gpa: Allocator, maker: anytype, history: []const HistoryEntry) !?HostedViolation {
             var reached: PointSet = .{};
             return replayHostedCounting(gpa, maker, history, &reached);
