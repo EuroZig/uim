@@ -1149,11 +1149,16 @@ seed gives (**On a scheduler**, below):
   messages more that the runtime receives, 10 000 by default, or ends as the violation "the
   session did not finish within N messages after its budget: it holds …", with each call the
   runtime holds, its operation, its step and what it waits for, an effect, the turn of one, a
-  call of its subject or the person. The bound is of messages and not of time, which fails on a
-  machine under load; it changes only a session that would not have ended, and draws nothing.
-  The longest end of the library's and an app's sessions is about 400 messages, mostly the
-  effects a session held in flight, answered once its budget is sent.
-  `test/ending_test.zig` holds a call that never ends. With nothing to
+  call of its subject or the person. Before its budget, the runtime receives as many at most
+  between two messages the session chooses, or two steps of its script, or the session ends as
+  the violation "the session chose no message for N messages the runtime received: it holds …":
+  a blocking call without end, before any view is shown, leaves a session that holds no effect
+  nothing to send, and its budget is never sent. The bound is of messages and not of time,
+  which fails on a machine under load; it draws nothing, and changes only a session that would
+  not have ended or that went so long with nothing chosen. The longest end of the library's and
+  an app's sessions is about 400 messages, mostly the effects a session held in flight,
+  answered once its budget is sent. `test/ending_test.zig` holds a call that never ends, and
+  `test/ending_blocked_test.zig` a blocking one. With nothing to
   send and no call held, it quits; a machine where no action quits ends there, once the runtime
   holds no call. The quit of its own is the action that quits (`M.quit_action`), the app's or a
   global one: a machine whose only quit is an action of a view's own, or a route to `.quit`,
@@ -1230,10 +1235,11 @@ seed gives (**On a scheduler**, below):
   and checks where the session checked: a violation prints its history (`HostedViolation`),
   which replays to the same violation, every time, but for four that come of what a history
   doesn't hold: "every task waits" on a scheduler (below), which no replay on one thread
-  reaches; "did not finish within N messages after its budget", which only the session's budget
-  counts; "the script can't take its step", which only its script says; and "round N by another
-  course", which only the round that kept its prefix says. The history of one of them replays
-  up to where the session stood, and `shrinkHosted` makes none of them shorter.
+  reaches; "did not finish within N messages after its budget" and "chose no message for N
+  messages", which only the session's count of messages holds; "the script can't take its
+  step", which only its script says; and "round N by another course", which only the round
+  that kept its prefix says. The history of one of them replays up to where the session stood,
+  and `shrinkHosted` makes none of them shorter.
 - **On a scheduler.** `sim.Scheduled` (`src/scheduled.zig`) is an `std.Io` made with a seed, for
   threading and the time and nothing else.
   The host does all of its threading through its `Io`, so it runs on this one as it is: every

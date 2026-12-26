@@ -190,8 +190,8 @@ The API of each part is described at the top of its file and on its declarations
   changes from outside, with a notification for the core or none, what a run of a source posts
   and its invariants, which see every window and the view model of every open view, and its
   properties of a step, which see the picture the check before saw beside this one. A session
-  that sent its budget finishes within a bound of messages more (`Options.ending`), or fails
-  naming each call it still holds. It sends to
+  that sent its budget finishes within a bound of messages more (`Options.ending`), and one that
+  did not chooses its next message within as many, or it fails naming each call it still holds. It sends to
   any window and to the app, types a secret as it types a text and writes each value of what
   it sent as a log holds it, closes windows as the user does, holds its invariants per window,
   naming the window of a problem, and counts per kind of window one opened, closed and reopened

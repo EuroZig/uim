@@ -50,7 +50,11 @@ makes a fresh core and world, starts a `Host` on them, and plays the person and 
   sent it finishes within `Options.ending` messages more, 10 000 by default, or ends as the
   violation "the session did not finish within N messages after its budget", which names each call
   the runtime holds, its operation, its step and what it waits for: a call that asks for one effect
-  after another without end is found so, where the session would never end. A session that kept
+  after another without end is found so, where the session would never end. Before its budget,
+  the runtime receives as many at most between two messages the session chooses, or the session
+  ends as the violation "the session chose no message for N messages the runtime received", which
+  names them too: a blocking call without end, before any view is shown, leaves a session that
+  holds no effect nothing to send, so its budget is never sent. A session that kept
   every invariant is replayed through its message log on a fresh core,
   and a message whose check differs is a violation too: an app core that decides by more than a
   log keeps of a value is found so.
@@ -449,11 +453,12 @@ seed 2, through a host: the shelf shows 2 books, and the file holds 2
 The seed runs the session again on a scheduler (`S.simulateScheduled` with that seed), and the
 history replays it on one thread (`S.replayHosted(gpa, &maker, history)`), to the same violation,
 every time; but for four, which come of what a history doesn't hold: "every task waits", which
-only tasks that wait on one another reach; "did not finish within N messages after its budget",
-which only the session's budget counts; "the script can't take its step", which only its script
-says; and "round N by another course", which only the round that kept its prefix says. The
-history of one of them replays the session up to where it stood, and keeps every invariant
-there, and `S.shrinkHosted` makes none of them shorter. A
+only tasks that wait on one another reach; "did not finish within N messages after its budget"
+and "chose no message for N messages", which only the session's count of messages holds; "the
+script can't take its step", which only its script says; and "round N by another course", which
+only the round that kept its prefix says. The history of one of them replays the session up to
+where it stood, and keeps every invariant there, and `S.shrinkHosted` makes none of them
+shorter. A
 violation of an exploration names its round and the turns of its session, which
 `S.courseTurns` runs again. A process that ends in an assertion inside a session names the session
 and its history on the standard error as it ends (architecture.md, section 5.1).

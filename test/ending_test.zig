@@ -97,10 +97,11 @@ test "a bound of a few messages names the call too, and one that ends keeps it" 
     } else return error.TestExpectedViolation;
     defer v.deinit();
     try std.testing.expectStringStartsWith(v.problem, "the session did not finish within 20 messages after its budget");
-    // A call that ends: the bound changes nothing of the course.
+    // A call that ends: a bound above the most messages its sessions take with none chosen, after
+    // a quit of the session's choosing among them, changes nothing of the course.
     const ends: Core.Make = .{ .endless = false };
     for (0..8) |seed| {
-        const bounded = try S.courseScheduledWith(gpa, &ends, seed, 30, .{ .ending = 20 });
+        const bounded = try S.courseScheduledWith(gpa, &ends, seed, 30, .{ .ending = 100 });
         defer bounded.deinit();
         const free = try S.courseScheduled(gpa, &ends, seed, 30);
         defer free.deinit();

@@ -222,12 +222,14 @@ pub const Options = struct {
     /// names the message and holds its line. So an app core that decides by more of a value
     /// than its `logged` keeps, as by a secret's letters, is found.
     replay_log: bool = true,
-    /// How many messages more the runtime may receive once a session sent its budget, until it
-    /// finishes: past them, the session ends as a violation that names each call the runtime
-    /// holds, its operation, its step and what it waits for, as a call that asks for one effect
-    /// after another without end never lets the quit finish. It changes only a session that would
-    /// not have ended. The longest end of the library's sessions and an app's is about 400
-    /// messages, mostly effects held in flight that are answered once the budget is sent.
+    /// How many messages the runtime may receive in a row with none of them chosen by the session:
+    /// once a session sent its budget, until it finishes, and before, until it chooses its next
+    /// message or takes the next step of its script. Past them, the session ends as a violation
+    /// that names each call the runtime holds, its operation, its step and what it waits for, as
+    /// a call that asks for one effect after another without end never lets the quit finish, and
+    /// a blocking one leaves the session nothing to send. The longest end of the library's
+    /// sessions and an app's is about 400 messages, mostly effects held in flight that are
+    /// answered once the budget is sent.
     ending: usize = 10_000,
 
     /// The options as Zig writes them, as the call that runs a session again names them: each
@@ -7447,9 +7449,9 @@ pub fn Simulation(comptime M: type) type {
             seen: u64 = 0,
             /// How many messages it chose.
             sent: usize = 0,
-            /// How many messages the runtime received once the session chose its budget
-            /// (`Options.ending`).
-            after_budget: usize = 0,
+            /// How many messages the runtime received since the session last chose one or took a
+            /// step of its script (`Options.ending`): once it chose its budget, those after it.
+            unchosen: usize = 0,
             /// A quit of its own is on its way: sent, and not handled yet.
             quit_sent: bool = false,
             /// The failures it decided for effects no executor ran yet.
@@ -7835,12 +7837,13 @@ pub fn Simulation(comptime M: type) type {
                 try s.chooseMessages(calls);
             }
 
-            /// A session that sent its budget finishes within `Options.ending` messages more: past
-            /// them, it ends as a violation that names each call of `calls`, those the runtime
-            /// holds, its operation, its step and what it waits for.
+            /// A session that sent its budget finishes within `Options.ending` messages more, and
+            /// one that did not chooses a message within as many: past them, it ends as a
+            /// violation that names each call of `calls`, those the runtime holds, its operation,
+            /// its step and what it waits for.
             fn endsInTime(s: *Session, calls: []const Rt.InTurn) Err!void {
                 const sim = s.sim;
-                if (s.sent < s.budget or s.after_budget <= sim.options.ending) return;
+                if (s.unchosen <= sim.options.ending) return;
                 var held: std.Io.Writer.Allocating = .init(sim.scratch.allocator());
                 const w = &held.writer;
                 if (calls.len == 0) w.writeAll("no call") catch return error.OutOfMemory;
@@ -7852,10 +7855,14 @@ pub fn Simulation(comptime M: type) type {
                         return error.OutOfMemory;
                     writeWaits(w, sim.rt, c) catch return error.OutOfMemory;
                 }
-                return sim.violate("the session did not finish within {d} messages after its budget: it holds {s}", .{
-                    sim.options.ending,
-                    held.written(),
-                });
+                if (s.sent < s.budget) return sim.violate(
+                    "the session chose no message for {d} messages the runtime received: it holds {s}",
+                    .{ sim.options.ending, held.written() },
+                );
+                return sim.violate(
+                    "the session did not finish within {d} messages after its budget: it holds {s}",
+                    .{ sim.options.ending, held.written() },
+                );
             }
 
             /// What the call `c` of `rt` waits for, in words: the person, a call of its subject, the
@@ -7986,6 +7993,7 @@ pub fn Simulation(comptime M: type) type {
                     if (s.sent >= s.budget) return s.budgetSent();
                     if (!try sim.pickOne()) return s.idle();
                     s.sent += 1;
+                    s.unchosen = 0;
                     s.counted();
                 }
             }
@@ -8044,6 +8052,7 @@ pub fn Simulation(comptime M: type) type {
                         return s.stepFailed(why);
                     }
                     s.step += 1;
+                    s.unchosen = 0;
                 }
             }
 
@@ -8469,7 +8478,7 @@ pub fn Simulation(comptime M: type) type {
                 if (!holding) s.lock();
                 defer if (!holding) s.unlock();
                 if (s.over) return;
-                if (s.sent >= s.budget) s.after_budget += 1;
+                s.unchosen += 1;
                 s.sim.hear(input, s.last);
                 s.record(.{ .message = .{ .input = input } }) catch s.stop("the simulator ran out of memory");
                 s.heard_at = s.history.items.len - 1;
@@ -8617,16 +8626,16 @@ pub fn Simulation(comptime M: type) type {
         /// host. Now and then it fails an effect no executor ran yet in place of running it, and
         /// the executor of a call it cancels gives up. It ends at the
         /// `finished` that follows a quit, its own once the budget is sent, and needs no clock: one
-        /// that does not finish within `Options.ending` messages after its budget ends as a
-        /// violation that names the calls it holds. After each event it checks the generic invariants
-        /// that hold in any order, those of a task that runs once more, which it reads from what
-        /// the runtime tells its recorder and its probe, and the world's `check`, and the answer
-        /// to a message of its own where no other event came between. Each hook of the world runs
-        /// under one lock, one at a time. Returns the violation, with the history that
-        /// `replayHosted` replays to it, or up to it for one that comes of what a history doesn't
-        /// hold, as the one past `Options.ending`. On an `Io` of real threads the same seed may
-        /// take another course; `simulateScheduled` runs the session on one where it takes the
-        /// same.
+        /// that does not finish within `Options.ending` messages after its budget, or chooses no
+        /// message for as many before it, ends as a violation that names the calls it holds.
+        /// After each event it checks the generic invariants that hold in any order, those of a
+        /// task that runs once more, which it reads from what the runtime tells its recorder and
+        /// its probe, and the world's `check`, and the answer to a message of its own where no
+        /// other event came between. Each hook of the world runs under one lock, one at a time.
+        /// Returns the violation, with the history that `replayHosted` replays to it, or up to it
+        /// for one that comes of what a history doesn't hold, as the one past `Options.ending`.
+        /// On an `Io` of real threads the same seed may take another course; `simulateScheduled`
+        /// runs the session on one where it takes the same.
         pub fn simulateHosted(gpa: Allocator, io: std.Io, maker: anytype, seed: u64, budget: usize) !?HostedViolation {
             return simulateHostedWith(gpa, io, maker, seed, budget, .{});
         }
