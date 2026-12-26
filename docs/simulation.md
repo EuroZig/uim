@@ -368,7 +368,8 @@ test "an exploration reaches every point of the machine" {
   after round, each going on from a place where an earlier one reached something new, preferring
   what no round did yet: an action never sent in its view, an error an effect never ended with,
   a way of a route never taken. Each seed runs on a thread of its own. It returns the violation of
-  the first seed in its list that found one, and a `Coverage`: the points every seed missed
+  the first seed in its list that found one, each later seed's in `others`, with its round and
+  its problem (`writeOthers(w)` writes them), and a `Coverage`: the points every seed missed
   (`coverage.missed`, which `coverage.writeMissed(w)` writes a line each), and for each point
   reached the shortest session that reaches it and how many seeds reached it. `budget` bounds
   the rounds and the messages of each (`S.Budget`); it ends sooner once every point is reached

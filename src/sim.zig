@@ -7269,6 +7269,23 @@ pub fn Simulation(comptime M: type) type {
                 /// The script its session took first, by its place in the maker's `scripts`, null
                 /// for none: `courseScriptTurns` with it runs the session again.
                 script: ?u32 = null,
+
+                /// The round, and the call that runs its session again with its turns, which
+                /// `turns` names in it, on lines of their own that start with two spaces.
+                fn writeAgain(r: InRound, w: *std.Io.Writer, turns: []const u8) std.Io.Writer.Error!void {
+                    try w.print("  round {d} of the exploration of seed {d}; its session runs again by: ", .{
+                        r.number,
+                        r.seed,
+                    });
+                    if (r.script) |i| {
+                        try w.print("courseScriptTurns(gpa, &maker, &Maker.scripts[{d}], {s}, {d}, ", .{
+                            i, turns, r.messages,
+                        });
+                    } else try w.print("courseTurns(gpa, &maker, {s}, {d}, ", .{ turns, r.messages });
+                    try w.print("{f})\n  with the turns {s} holds: ", .{ r.options, turns });
+                    try Turn.writeList(r.turns, w);
+                    try w.writeAll("\n");
+                }
             };
 
             pub fn deinit(v: HostedViolation) void {
@@ -7312,25 +7329,18 @@ pub fn Simulation(comptime M: type) type {
             /// its session again.
             pub fn format(v: HostedViolation, w: *std.Io.Writer) std.Io.Writer.Error!void {
                 try w.print("seed {d}, through a host: {s}\n", .{ v.seed, v.problem });
-                if (v.round) |r| {
-                    try w.print("  round {d} of the exploration of seed {d}; its session runs again by: ", .{
-                        r.number,
-                        r.seed,
-                    });
-                    if (r.script) |i| {
-                        try w.print("courseScriptTurns(gpa, &maker, &Maker.scripts[{d}], " ++
-                            "violation.round.?.turns, {d}, ", .{ i, r.messages });
-                    } else try w.print("courseTurns(gpa, &maker, violation.round.?.turns, {d}, ", .{r.messages});
-                    try w.print("{f})\n  with the turns the violation holds: ", .{r.options});
-                    try Turn.writeList(r.turns, w);
-                    try w.writeAll("\n");
-                }
-                if (v.kept) |name| try w.print("  its history is kept in the file {s}, which readKept reads back, " ++
-                    "its turns with what each knew, and replayHosted replays\n", .{name});
+                if (v.round) |r| try r.writeAgain(w, "violation.round.?.turns");
+                if (v.kept) |name| try writeKeptIn(w, name);
                 try w.print("  the history, {d} entries:", .{v.history.len});
                 for (v.history) |entry| try w.print("\n  {f}", .{entry});
             }
         };
+
+        /// The line that names the file `name` a history is kept in.
+        fn writeKeptIn(w: *std.Io.Writer, name: []const u8) std.Io.Writer.Error!void {
+            try w.print("  its history is kept in the file {s}, which readKept reads back, " ++
+                "its turns with what each knew, and replayHosted replays\n", .{name});
+        }
 
         /// A random session through a host (`simulateHosted`): the host runs the runtime on its
         /// core thread, and the world's `execute` as the executor of an effect, on its
@@ -8939,14 +8949,44 @@ pub fn Simulation(comptime M: type) type {
         /// What an exploration of sessions through a host found (`exploreScheduled`): the
         /// violation, if an invariant did not hold, named by its round, and the coverage up to
         /// it. Of several seeds, the violation is that of the first seed in the list that found
-        /// one, and the coverage that of every seed, each up to where it ended.
+        /// one, each later seed that found one is in `others`, and the coverage is that of every
+        /// seed, each up to where it ended.
         pub const ExploredScheduled = struct {
             violation: ?HostedViolation,
             coverage: Coverage,
+            /// Each seed after the violation's that ended at a violation too, in the order of
+            /// the list of seeds.
+            others: []const Failed = &.{},
+            /// Holds `others`; null where there are none.
+            others_arena: ?ArenaAllocator = null,
+
+            /// A violation of a seed beside the exploration's: its round, which runs its session
+            /// again, its problem, and the file its history is kept in, where its round kept one.
+            pub const Failed = struct {
+                problem: []const u8,
+                round: HostedViolation.InRound,
+                kept: ?[]const u8,
+
+                /// The problem, and how its round runs again, on lines of their own.
+                pub fn format(f: Failed, w: *std.Io.Writer) std.Io.Writer.Error!void {
+                    try w.print("seed {d}, through a host: {s}\n", .{ f.round.seed, f.problem });
+                    try f.round.writeAgain(w, "failed.round.turns");
+                    if (f.kept) |name| try writeKeptIn(w, name);
+                }
+            };
 
             pub fn deinit(e: ExploredScheduled) void {
                 if (e.violation) |v| v.deinit();
+                if (e.others_arena) |arena| arena.deinit();
                 e.coverage.deinit();
+            }
+
+            /// Each of `others`, as `Failed.format` writes it, after a line that counts them;
+            /// nothing where there are none.
+            pub fn writeOthers(e: *const ExploredScheduled, w: *std.Io.Writer) std.Io.Writer.Error!void {
+                if (e.others.len == 0) return;
+                try w.print("{d} of the other seeds ended at a violation too:\n", .{e.others.len});
+                for (e.others) |f| try w.print("{f}", .{f});
             }
         };
 
@@ -9059,7 +9099,7 @@ pub fn Simulation(comptime M: type) type {
         }
 
         /// The violation and the coverage of the seeds that ended, in `gpa`: the violation of the
-        /// first of them that found one.
+        /// first of them that found one, and each later one's in `others`.
         fn mergeSeeds(gpa: Allocator, maker: anytype, spawned: anytype, ended: anytype) !ExploredScheduled {
             try spawned;
             const explored = try gpa.alloc(ExploredScheduled, ended.len);
@@ -9068,12 +9108,28 @@ pub fn Simulation(comptime M: type) type {
 
             var found: ?HostedViolation = null;
             errdefer if (found) |v| v.deinit();
+            var arena: ArenaAllocator = .init(gpa);
+            errdefer arena.deinit();
+            const a = arena.allocator();
+            var others: std.ArrayList(ExploredScheduled.Failed) = .empty;
             for (explored) |each| if (each.violation) |v| {
-                found = try v.copy(gpa);
-                break;
+                if (found == null) {
+                    found = try v.copy(gpa);
+                    continue;
+                }
+                try others.append(a, .{
+                    .problem = try a.dupe(u8, v.problem),
+                    .round = typed.clone(a, v.round.?),
+                    .kept = typed.clone(a, v.kept),
+                });
             };
             const never = comptime namedBy(@TypeOf(maker.*));
-            return .{ .violation = found, .coverage = try merge(gpa, explored, never) };
+            const coverage = try merge(gpa, explored, never);
+            if (others.items.len == 0) {
+                arena.deinit();
+                return .{ .violation = found, .coverage = coverage };
+            }
+            return .{ .violation = found, .coverage = coverage, .others = others.items, .others_arena = arena };
         }
 
         /// The exploration of one seed through a host, on the thread that calls it.

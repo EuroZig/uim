@@ -1572,7 +1572,10 @@ not compile, and a test asks first and is skipped:
   seed, how many rounds it ran, points it reached and messages its rounds chose, and how many
   of those they replayed up to their last turn. A violation of any seed is the exploration's:
   that of the first seed in the list that found one, whichever ended first, so two runs say the
-  same. A project's test holds a point
+  same. Each later seed that found one is in `others`, in the order of the list, with its
+  problem, its round and the file its history is kept in, and `writeOthers(w)` writes them, each
+  with the call that runs its round again (`test/history_test.zig`: of two seeds that fail, the
+  second's round runs again to its problem). A project's test holds a point
   every seed missed as reached where its own tests reached it, as a counter counts them
   (**A counter**, above), and fails on any other missed. `writeThin(w, n)` writes the points
   fewer than `n` seeds reached, as a list of points with the count of each and the script its

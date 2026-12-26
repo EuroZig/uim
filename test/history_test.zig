@@ -360,6 +360,31 @@ test "a round's violation is made shorter: its turns, then its messages" {
     try expect(S.sameInvariant(found.problem, again.problem));
 }
 
+test "an exploration of two seeds that fail holds the violation of each, with its round and its problem" {
+    if (!Scheduled.supported) return error.SkipZigTest;
+    const budget: S.Budget = .{ .rounds = 200, .messages = 30 };
+    const seeds = [_]u64{ 9, 10 };
+    const explored = try S.exploreScheduled(gpa, io, &planted, &seeds, budget);
+    defer explored.deinit();
+    const first = explored.violation orelse return error.TestExpectedViolation;
+    try expectEqual(seeds[0], first.round.?.seed);
+    try expectEqual(1, explored.others.len);
+    const other = explored.others[0];
+    try expectEqual(seeds[1], other.round.seed);
+    try expect(std.mem.startsWith(u8, other.problem, fault));
+    // Its round runs again to the same invariant.
+    const course = try S.courseTurns(gpa, &planted, other.round.turns, other.round.messages, other.round.options);
+    const again = course.violation() orelse return error.TestExpectedViolation;
+    defer again.deinit();
+    try expectEqualStrings(other.problem, again.problem);
+    // The report names it.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try explored.writeOthers(&out.writer);
+    try expect(std.mem.startsWith(u8, out.written(), "1 of the other seeds ended at a violation too:\nseed "));
+    try expect(std.mem.indexOf(u8, out.written(), "of the exploration of seed 10;") != null);
+}
+
 /// The ids of the calls the results of `history` name, in their order.
 fn resultIds(a: Allocator, history: []const S.HistoryEntry) ![]u64 {
     var out: std.ArrayList(u64) = .empty;
