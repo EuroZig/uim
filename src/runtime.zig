@@ -3038,8 +3038,9 @@ pub fn Runtime(comptime M: type) type {
                     return reject(message, .not_cancellable, "the operation can't be cancelled");
                 // A close waits for the call to end, as its entry in `running` says.
                 if (rt.closingCall(box)) return reject(message, .not_cancellable, "its window is closing");
+                // A call it ended at once, and the calls its route made, start and stop their tasks.
                 const by_end = rt.cancelBox(box) catch return rt.fail(.internal, rt.broken_cause);
-                if (by_end) |ev| return ev;
+                if (by_end) |ev| return rt.guard(ev);
             }
             return rt.guard(rt.snapshot());
         }
