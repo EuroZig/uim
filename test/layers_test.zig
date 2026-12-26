@@ -163,6 +163,57 @@ test "an import of a `.zon` file is data of the file's own layer" {
     try std.testing.expectEqual(0, found.len);
 }
 
+test "a constant that names a container of its file leads to that container's declarations" {
+    const with_lib = comptime with_lib: {
+        var r = rules;
+        r.machine.modules = &.{"lib"};
+        break :with_lib r;
+    };
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const found = try check.violations(arena.allocator(), &.{
+        .of("pure.zig", .machine,
+            \\const lib = @import("lib");
+            \\const Local = struct {
+            \\    const Io = @import("std").Io;
+            \\    const Deeper = struct { const File = Io.File; };
+            \\};
+            \\const local = Local;
+            \\const deeper = local.Deeper;
+            \\fn f() void { _ = lib.fs.Dir.cwd(); _ = lib.nested.Dir; _ = local.Io.Clock; _ = deeper.File; }
+        ),
+        .ofModule("lib", "lib/root.zig", .crash,
+            \\const std = @import("std");
+            \\const inner = struct { pub const Dir = std.Io.Dir; };
+            \\pub const fs = inner;
+            \\pub const Outer = struct { pub const again = fs; };
+            \\pub const nested = Outer.again;
+            \\const A = struct { const b = B; const Io = std.Io; };
+            \\const B = struct { const a = A; const c = a; };
+            \\pub const C = A.b.a.b.c.b;
+        ),
+        .of("cycle.zig", .machine,
+            \\const lib = @import("lib");
+            \\fn f() void { _ = lib.C.a.Io; _ = lib.C.c.b.a.Io.Dir; }
+        ),
+    }, with_lib);
+    var got: std.ArrayList([]const u8) = .empty;
+    for (found) |v| try got.append(arena.allocator(), try std.fmt.allocPrint(arena.allocator(), "{f}", .{v}));
+    const expected: []const []const u8 = &.{
+        "pure.zig:3: pure.zig uses std.Io, which its layer machine may not",
+        "pure.zig:4: pure.zig uses std.Io.File, which its layer machine may not",
+        "pure.zig:8: pure.zig uses std.Io.Dir.cwd, which its layer machine may not",
+        "pure.zig:8: pure.zig uses std.Io.Dir, which its layer machine may not",
+        "pure.zig:8: pure.zig uses std.Io.Clock, which its layer machine may not",
+        "pure.zig:8: pure.zig uses std.Io.File, which its layer machine may not",
+        "cycle.zig:2: cycle.zig uses std.Io, which its layer machine may not",
+        "cycle.zig:2: cycle.zig uses std.Io.Dir, which its layer machine may not",
+    };
+    if (got.items.len != expected.len) for (got.items) |g| std.debug.print("{s}\n", .{g});
+    try std.testing.expectEqual(expected.len, got.items.len);
+    for (expected, got.items) |e, g| try std.testing.expectEqualStrings(e, g);
+}
+
 /// A namespace of a project that holds a type of the library's simulator.
 const HoldsSimulator = struct {
     pub const Settings = struct { sim: uim.sim.Options };
