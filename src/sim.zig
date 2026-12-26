@@ -4444,12 +4444,18 @@ pub fn Simulation(comptime M: type) type {
                 const a = sim.scratch.allocator();
                 const held = sim.held.items[index];
                 const world = sim.world;
+                const decided: HistoryEntry = .{ .fail = .{
+                    .id = held.request.call.id,
+                    .step = held.request.step,
+                    .@"error" = error_name,
+                    .seed = seed,
+                } };
                 const failed = world.vtable.fail(held.arena.allocator(), world.ptr, held.request, error_name) catch |e|
-                    return sim.hookFailed("fail", e);
+                    return sim.hookFailedIn("fail", decided, e);
                 const err = failed orelse return false;
                 const h = sim.held.orderedRemove(index);
                 defer sim.freeHeld(h);
-                try sim.askLeft(h.arena.allocator(), h.request, err, seed);
+                try sim.askLeft(h.arena.allocator(), h.request, err, seed, decided);
                 const call = &h.request.call;
                 const effect = h.request.waitsFor().?;
                 sim.effectEnded(effect, .{ .failure = err });
@@ -4457,12 +4463,6 @@ pub fn Simulation(comptime M: type) type {
                 // Its executor returns the failure in place of running it, or the session reports
                 // it as the shell.
                 const s = sim.session.?;
-                const decided: HistoryEntry = .{ .fail = .{
-                    .id = call.id,
-                    .step = h.request.step,
-                    .@"error" = error_name,
-                    .seed = seed,
-                } };
                 if (h.shell) {
                     try s.record(decided);
                     try s.report(h.request, .{ .failure = err }, what);
@@ -4560,10 +4560,10 @@ pub fn Simulation(comptime M: type) type {
                 defer sim.freeHeld(h);
                 const cause = try a.print("{t} was cancelled", .{h.request.call.op});
                 const failure: OpError = .{ .name = .Cancelled, .cause = cause };
-                try sim.askLeft(h.arena.allocator(), h.request, failure, seed);
-                sim.effectEnded(h.request.waitsFor().?, .{ .failure = failure });
                 const step = h.request.step;
                 const gave_up: HistoryEntry = .{ .cancel = .{ .id = id, .step = step, .seed = seed } };
+                try sim.askLeft(h.arena.allocator(), h.request, failure, seed, gave_up);
+                sim.effectEnded(h.request.waitsFor().?, .{ .failure = failure });
                 const what = try a.print("cancel #{d}", .{id});
                 const asks: Sent = .{
                     .expect = .taken,
@@ -4619,13 +4619,21 @@ pub fn Simulation(comptime M: type) type {
 
             /// The world is told what the effect `request` waits for left, which ends with
             /// `failure`, before the call is handed it: from a generator of the step's own `seed`,
-            /// with `a` for what it allocates. A session asks so of an effect it holds, and its
-            /// replay where the history says so.
-            fn askLeft(sim: *Simulator, a: Allocator, request: *const Request, failure: OpError, seed: u64) Err!void {
+            /// with `a` for what it allocates. A session asks so of an effect it holds, in the
+            /// step its history records as `entry`, and its replay where the history says so,
+            /// with no entry.
+            fn askLeft(
+                sim: *Simulator,
+                a: Allocator,
+                request: *const Request,
+                failure: OpError,
+                seed: u64,
+                entry: ?HistoryEntry,
+            ) Err!void {
                 var prng: std.Random.DefaultPrng = .init(seed);
                 const world = sim.world;
                 world.vtable.left(a, world.ptr, request, failure, prng.random()) catch |e|
-                    return sim.hookFailed("left", e);
+                    return if (entry) |in| sim.hookFailedIn("left", in, e) else sim.hookFailed("left", e);
             }
 
             /// Starts `which` in a window of its kind with a view open, or in none for a task of
@@ -4866,8 +4874,8 @@ pub fn Simulation(comptime M: type) type {
                 if (waitsUnseen(sim.shownNow() orelse return false)) return false;
                 const s = sim.session.?;
                 const disturbed = sim.world.disturbBy(a, by) catch |e| return switch (by) {
-                    .seed => sim.hookFailed("disturb", e),
-                    .named => sim.hookFailed("disturbAs", e),
+                    .seed => sim.hookFailedIn("disturb", .{ .change = by }, e),
+                    .named => sim.hookFailedIn("disturbAs", .{ .change = by }, e),
                 };
                 if (disturbed != .unchanged) try s.record(.{ .change = by });
                 switch (disturbed) {
@@ -4907,9 +4915,10 @@ pub fn Simulation(comptime M: type) type {
                     inline else => |s| intervalOf(s),
                 } orelse blk: {
                     var prng: std.Random.DefaultPrng = .init(seed);
+                    const posts: HistoryEntry = .{ .post = .{ .run = on.id, .seed = seed } };
                     const said = sim.world.vtable.post(a, sim.world.ptr, on, prng.random()) catch |e|
-                        return sim.hookFailed("post", e);
-                    try sim.session.?.record(.{ .post = .{ .run = on.id, .seed = seed } });
+                        return sim.hookFailedIn("post", posts, e);
+                    try sim.session.?.record(posts);
                     break :blk said orelse return false;
                 };
                 const s = sim.session.?;
@@ -5982,6 +5991,13 @@ pub fn Simulation(comptime M: type) type {
             fn hookFailed(sim: *Simulator, comptime hook: []const u8, e: anyerror) Err {
                 if (e == error.OutOfMemory) return error.OutOfMemory;
                 return sim.violate("the simulation's " ++ hook ++ " failed: {t}", .{e});
+            }
+
+            /// A hook of the world failed in the step of the session's that `entry` records: the
+            /// history holds the step, which its replay comes to the failure in.
+            fn hookFailedIn(sim: *Simulator, comptime hook: []const u8, entry: HistoryEntry, e: anyerror) Err {
+                if (e != error.OutOfMemory) try sim.session.?.record(entry);
+                return sim.hookFailed(hook, e);
             }
         };
 
@@ -10461,7 +10477,7 @@ pub fn Simulation(comptime M: type) type {
                                 x.step,
                                 x.id,
                             });
-                        try sim.askLeft(a, request, failure, x.seed);
+                        try sim.askLeft(a, request, failure, x.seed, null);
                         sim.effectEnded(request.waitsFor().?, .{ .failure = failure });
                     },
                     .cancel => |x| {
@@ -10472,7 +10488,7 @@ pub fn Simulation(comptime M: type) type {
                             });
                         const cause = try a.print("{t} was cancelled", .{request.call.op});
                         const failure: OpError = .{ .name = .Cancelled, .cause = cause };
-                        try sim.askLeft(a, request, failure, x.seed);
+                        try sim.askLeft(a, request, failure, x.seed, null);
                         sim.effectEnded(request.waitsFor().?, .{ .failure = failure });
                     },
                     .change => |change| {

@@ -227,7 +227,8 @@ The hooks a world may declare, each typed per effect, error or source as an app 
 thread of the host, or on the core thread where the session runs the effect as the shell, and
 every other hook on the core thread. A world needs no lock of its own, and one hook runs at a
 time. A hook of a world may fail, unlike an app core's: an error other than `OutOfMemory` is a
-violation, but in `execute`, where it fails the effect.
+violation, but in `execute`, where it fails the effect. The history holds the step it failed in,
+so that a replay comes to the failure too.
 
 **What a check holds.** An invariant is a fact of the app against the world that holds whatever
 order the messages came in. The shelf's three: no write leaves out a book the file held; the file

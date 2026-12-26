@@ -749,3 +749,101 @@ test "a replay from a file, which holds no secret, says so where the world answe
     try expect(std.mem.endsWith(u8, from_file.problem, "; the history names no build it was recorded on: " ++
         "a change of the code since, or a fault"));
 }
+
+/// A machine whose put can fail with an error of its own, which a world that fails a hook runs.
+const hooked_machine: uim.Machine = .{
+    .start = .to(.Home),
+    .state = State,
+    .errors = &.{.{ .name = .Gone, .do = .to(.Err) }},
+    .global = &.{.{ .name = .quit, .do = .quit }},
+    .views = &.{
+        .{ .name = .Home, .kind = .main, .actions = &.{.{ .name = .put, .do = .to(.@"Op.Put") }} },
+        .{ .name = .Err, .kind = .dialog, .actions = &.{.{ .name = .close, .do = .back }} },
+    },
+    .operations = &.{.{ .name = .@"Op.Put", .then = .stay, .cancellable = true, .effects = &.{.Put} }},
+    .effects = &.{.{ .name = .Put }},
+};
+
+const HM = uim.Compiled(hooked_machine);
+const HS = uim.sim.Simulation(HM);
+
+/// A world one of whose hooks, which the simulator runs as it chooses a step, fails each time.
+const Hooked = struct {
+    gpa: Allocator,
+    runtime: *HS.Rt,
+    world: HS.World,
+    fails: Hook,
+
+    const Hook = enum { left, disturb };
+
+    pub fn destroy(h: *Hooked) void {
+        h.runtime.destroy();
+        h.gpa.destroy(h);
+    }
+
+    pub fn state(_: *const Hooked, _: Allocator, _: []const HS.Rt.Running) State {
+        return .{};
+    }
+
+    pub fn step(
+        _: *Hooked,
+        _: Allocator,
+        comptime op: HM.Operation,
+        _: HS.Rt.StepCall(op),
+        last: ?HM.Last(op),
+    ) HM.Next(op) {
+        const l = last orelse return .{ .Put = {} };
+        return switch (l.Put) {
+            .failure => |err| .{ .fail = err },
+            .result => .done,
+        };
+    }
+
+    pub fn execute(_: *Hooked, _: Allocator, comptime effect: HM.Effect, _: *HS.Job) !HM.ResultOf(effect) {}
+
+    pub fn left(h: *Hooked, _: Allocator, comptime _: HM.Effect, _: *HS.Job, _: HS.Rt.OpError, _: std.Random) !void {
+        if (h.fails == .left) return error.LeftUnwritable;
+    }
+
+    pub fn disturb(h: *Hooked, _: Allocator, random: std.Random) !HS.Disturbed {
+        if (h.fails == .disturb) return error.DisturbUnwritable;
+        return if (random.boolean()) .changed else .unchanged;
+    }
+
+    const Make = struct {
+        fails: Hook,
+
+        pub fn make(mk: *const Make, a: Allocator) !*Hooked {
+            const h = try a.create(Hooked);
+            h.* = .{ .gpa = a, .runtime = undefined, .world = .of(h), .fails = mk.fails };
+            h.runtime = HS.Rt.create(a, .of(h));
+            return h;
+        }
+    };
+};
+
+test "a world's hook that fails as the session chooses a step leaves a history that replays to the failure" {
+    inline for (.{ .{ Hooked.Hook.left, "the simulation's left failed: LeftUnwritable" }, .{
+        Hooked.Hook.disturb,
+        "the simulation's disturb failed: DisturbUnwritable",
+    } }) |case| {
+        const mk: Hooked.Make = .{ .fails = case[0] };
+        const found = for (1..33) |seed| {
+            break try HS.simulateHosted(gpa, io, &mk, seed, 200) orelse continue;
+        } else return error.TestExpectedViolation;
+        defer found.deinit();
+        try expectEqualStrings(case[1], found.problem);
+        // The history holds the step whose hook failed, and replays to the failure.
+        const again = try HS.replayHosted(gpa, &mk, found.history) orelse return error.TestExpectedViolation;
+        defer again.deinit();
+        try expectEqualStrings(found.problem, again.problem);
+        // And it is made shorter to a history that still does.
+        const shrunk = try HS.shrinkHosted(gpa, &mk, &found, .{}) orelse return error.TestExpectedShorter;
+        defer shrunk.deinit();
+        try expectEqualStrings(found.problem, shrunk.violation.problem);
+        const short = try HS.replayHosted(gpa, &mk, shrunk.violation.history) orelse
+            return error.TestExpectedViolation;
+        defer short.deinit();
+        try expectEqualStrings(found.problem, short.problem);
+    }
+}
