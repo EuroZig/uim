@@ -1870,6 +1870,20 @@ test "with windows: a value of one name and two types in two kinds is read by th
     );
 }
 
+test "the kinds each value of a window's state is read in are gathered by its path" {
+    const kinds = comptime uim.check.windowKinds(&.{
+        .{ .at = "a", .path = "mode", .kinds = 0b001 },
+        .{ .at = "b", .path = "dirty", .kinds = 0b010 },
+        .{ .at = "c", .problem = "c: no window" },
+        .{ .at = "d", .path = "mode", .kinds = 0b100 },
+    });
+    try std.testing.expectEqual(0b101, comptime kinds.of("mode"));
+    try std.testing.expectEqual(0b010, comptime kinds.of("dirty"));
+    try std.testing.expectEqual(0, comptime kinds.of("pane"));
+    try std.testing.expectEqualSlices(u64, &.{ 0b101, 0b010 }, kinds.kinds);
+    try std.testing.expectEqual(kinds.variable[0], kinds.variable[3]);
+}
+
 test "a machine that names no windows closes none, and an openAt opens a kind whose start takes no slot" {
     try expectProblem(
         machineOf(&.{home(&.{.{ .name = .shut, .do = .close }})}, &.{}),

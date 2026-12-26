@@ -2060,26 +2060,10 @@ fn Checker(comptime compiled: Types) type {
         fn windowReads(comptime c: Self, comptime reached: []const Places) ?[]const u8 {
             const reads = windowReadsOf(c.d, c.t, reached);
             for (reads) |read| if (read.problem) |p| return p;
-            // Every kind each variable is read in, wherever it is read: the variables are
-            // gathered in one pass, as a machine's conditions read few of them in many places.
-            var paths: [reads.len][]const u8 = undefined;
-            var kinds_of: [reads.len]u64 = undefined;
-            var variables = 0;
-            var variable_of: [reads.len]usize = undefined;
-            for (reads, &variable_of) |read, *of| {
-                of.* = for (paths[0..variables], 0..) |path, i| {
-                    if (std.mem.eql(u8, path, read.path)) break i;
-                } else new: {
-                    paths[variables] = read.path;
-                    kinds_of[variables] = 0;
-                    variables += 1;
-                    break :new variables - 1;
-                };
-                kinds_of[of.*] |= read.kinds;
-            }
-            for (reads, variable_of) |read, of| {
+            const kinds = windowKinds(reads);
+            for (reads, kinds.variable) |read, of| {
                 const path = read.path;
-                const all = kinds_of[of];
+                const all = kinds.kinds[of];
                 const T = windowFieldType(c.d, all, path) orelse return say(
                     read.at,
                     "it reads the window's {s}, which the state of no kind it stands in has",
@@ -3040,6 +3024,43 @@ pub const WindowRead = struct {
     /// The condition that reads it, where it is its variable (`def.Condition.is`): a `bool`.
     is_variable: ?def.Name = null,
 };
+
+/// Every kind each value of a window's state is read in, wherever it is read (`windowKinds`).
+pub const WindowKinds = struct {
+    /// The place of each path among `kinds`, by the path.
+    paths: NameTable(usize) = .{},
+    /// The kinds each path is read in.
+    kinds: []const u64,
+    /// Of each read, the place of its path among `kinds`; 0 for a read with a problem.
+    variable: []const usize,
+
+    /// The kinds `path` is read in, 0 where it is read in none.
+    pub fn of(comptime w: *const WindowKinds, comptime path: []const u8) u64 {
+        return w.kinds[w.paths.get(path) orelse return 0];
+    }
+};
+
+/// The kinds each value of a window's state `reads` reads is read in. A read with a problem reads
+/// nothing. They are gathered in one pass, each path looked up by its name, as a machine's
+/// conditions read few values in many places.
+pub fn windowKinds(comptime reads: []const WindowRead) WindowKinds {
+    var paths: NameTable(usize) = .{};
+    var kinds: [reads.len]u64 = undefined;
+    var variable: [reads.len]usize = @splat(0);
+    var count = 0;
+    for (reads, &variable) |read, *v| if (read.problem == null) {
+        v.* = paths.get(read.path) orelse new: {
+            paths.put(read.path, count);
+            kinds[count] = 0;
+            count += 1;
+            break :new count - 1;
+        };
+        kinds[v.*] |= read.kinds;
+    };
+    const done_kinds = kinds[0..count].*;
+    const done_variable = variable;
+    return .{ .paths = paths, .kinds = &done_kinds, .variable = &done_variable };
+}
 
 /// What the conditions of `d` read of a window, where each stands, and the `on`
 /// of each route: in the `when` of an action of a view, its `requires` and a

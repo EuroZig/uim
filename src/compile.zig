@@ -207,14 +207,10 @@ pub fn Compiled(comptime d: def.Machine) type {
         const window_value_types: check.NameTable(type) = blk: {
             @setEvalBranchQuota(quota);
             var out: check.NameTable(type) = .{};
-            const reads = check.windowReadsOf(d, &tables, check.places(&tables));
+            const kinds = check.windowKinds(check.windowReadsOf(d, &tables, check.places(&tables)));
             for (variables) |r| if (r.of == .window) {
                 const path = @tagName(r.name.?);
-                var kinds: u64 = 0;
-                for (reads) |read| if (read.problem == null and std.mem.eql(u8, read.path, path)) {
-                    kinds |= read.kinds;
-                };
-                if (check.windowFieldType(d, kinds, path)) |T| out.put(path, T);
+                if (check.windowFieldType(d, kinds.of(path), path)) |T| out.put(path, T);
             };
             break :blk out;
         };
