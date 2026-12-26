@@ -722,8 +722,8 @@ fn Checker(comptime compiled: Types) type {
                     };
                 }
             }
-            for (d.routes) |r| {
-                const on = c.routeOn("routes." ++ @tagName(r.name) ++ ".on", r.on);
+            for (d.routes, 0..) |r, ri| {
+                const on = c.routeOn("routes." ++ @tagName(r.name) ++ ".on", ri, r.on);
                 if (on.problem) |p| return p;
                 for (r.cases, 0..) |case, i| {
                     const at = std.fmt.comptimePrint("routes.{s}.cases[{d}]", .{ @tagName(r.name), i });
@@ -1023,9 +1023,15 @@ fn Checker(comptime compiled: Types) type {
         /// The variable of a route, its `on`, at `at`: the enum of its values, or what is wrong
         /// with it. A route reads it as a condition of a route reads a variable, so not the
         /// params, and it is an exhaustive enum or an optional of one. A value of a window's
-        /// state has its type in the first kind whose state has it; `windowReads` holds it to
-        /// that type in each kind the route is reached in. Neither for a route that names none.
-        fn routeOn(comptime c: Self, comptime at: []const u8, comptime read: ?def.Read) struct {
+        /// state has one type in every kind the route `route` is reached in, whatever it is in
+        /// the kinds it is not; that of the first kind that has it in a route reached in none.
+        /// Neither for a route that names none.
+        fn routeOn(
+            comptime c: Self,
+            comptime at: []const u8,
+            comptime route: usize,
+            comptime read: ?def.Read,
+        ) struct {
             E: ?type = null,
             problem: ?[]const u8 = null,
         } {
@@ -1054,11 +1060,30 @@ fn Checker(comptime compiled: Types) type {
                     "it reads the projection \"{s}\", which the machine doesn't declare",
                     .{@tagName(on.name.?)},
                 ) }).type,
-                .window => windowFieldType(c.d, 0, @tagName(on.name.?)) orelse return .{ .problem = say(
-                    at,
-                    "it reads the window's {s}, which the state of no kind of window has",
-                    .{@tagName(on.name.?)},
-                ) },
+                .window => window: {
+                    const path = @tagName(on.name.?);
+                    const kinds = c.routed[c.t.views.len + route].kinds;
+                    if (windowFieldType(c.d, 0, path) == null) return .{ .problem = say(
+                        at,
+                        "it reads the window's {s}, which the state of no kind of window has",
+                        .{path},
+                    ) };
+                    const T = windowFieldType(c.d, kinds, path) orelse return .{ .problem = say(
+                        at,
+                        "it reads the window's {s}, which the state of no kind it is reached in has",
+                        .{path},
+                    ) };
+                    for (c.t.windows, 0..) |k, ki| if (kinds >> ki & 1 != 0) {
+                        const F = fieldAt(kindState(c.d, ki), path) orelse continue; // `windowReads` says it
+                        if (F != T) return .{ .problem = say(
+                            at,
+                            "it reads the window's {s}, a {s} in {s} but a {s} elsewhere; " ++
+                                "a value of a window's state has one type in every kind it is read in",
+                            .{ path, @typeName(F), k.name, @typeName(T) },
+                        ) };
+                    };
+                    break :window T;
+                },
             };
             const E = EnumOfValue(T) orelse return .{ .problem = say(
                 at,

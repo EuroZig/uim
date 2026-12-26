@@ -1804,6 +1804,72 @@ test "with windows: a relation reads of a window what each kind of each view it 
     );
 }
 
+const Pane = enum { contents, notes };
+/// Two kinds whose state has `mode` of two types: a bool in `Plain`, the first, and a `Pane`
+/// in `Paned`.
+const PlainState = struct { mode: bool };
+const PanedState = struct { mode: Pane };
+const pane_conditions = struct {
+    pub fn atNotes(mode: Pane) bool {
+        return mode == .notes;
+    }
+};
+
+/// A machine of the kinds `Plain` and `Paned`, where `Panes`, shown in `Paned` alone, reads
+/// `mode` with the condition `atNotes` and with the route `Mode.Route`; and `plain`, the actions
+/// of `Home`, shown in `Plain`.
+fn twoModes(comptime plain: []const Action) Machine {
+    return .{
+        .start = .stay,
+        .state = State,
+        .conditions = &.{.{ .name = .atNotes, .reads = &.{.window(.mode)} }},
+        .holds = pane_conditions,
+        .windows = &.{
+            .{ .name = .Plain, .state = PlainState, .start = .to(.Home) },
+            .{ .name = .Paned, .state = PanedState, .start = .to(.Panes) },
+        },
+        .app = &.{
+            .{ .name = .plain, .do = .open(.Plain) },
+            .{ .name = .paned, .do = .open(.Paned) },
+        },
+        .views = &.{
+            .{ .name = .Home, .kind = .main, .actions = plain },
+            .{ .name = .Panes, .kind = .main, .actions = &.{
+                .{ .name = .save, .do = .stay, .when = .atNotes },
+                .{ .name = .pick, .do = .to(.@"Mode.Route") },
+            } },
+        },
+        .routes = &.{.{
+            .name = .@"Mode.Route",
+            .on = .window(.mode),
+            .cases = &.{.{ .is = .notes, .do = .stay }},
+            .otherwise = .stay,
+        }},
+    };
+}
+
+test "with windows: a value of one name and two types in two kinds is read by the kinds it is read in" {
+    // `mode` is read in `Paned` alone, where it is a `Pane`: the route decides by its values,
+    // and the condition is given the `Pane`.
+    try expectFine(twoModes(&.{}));
+    const M = uim.Compiled(twoModes(&.{}));
+    try std.testing.expectEqual(Pane, M.WindowValue("mode"));
+    const paned: M.WindowState = .{ .Paned = .{ .mode = .notes } };
+    try std.testing.expectEqual(Pane.notes, M.windowValue("mode", &paned));
+    // Read in `Plain` too, by a condition or by the route, it has two types: the route's read
+    // is the first whose type is not the one of `Plain`.
+    try expectProblem(
+        twoModes(&.{.{ .name = .keep, .do = .stay, .when = .atNotes }}),
+        "routes.Mode.Route.on: it reads the window's mode, a check_test.Pane in Paned but a bool elsewhere; " ++
+            "a value of a window's state has one type in every kind it is read in",
+    );
+    try expectProblem(
+        twoModes(&.{.{ .name = .pick, .do = .to(.@"Mode.Route") }}),
+        "routes.Mode.Route.on: it reads the window's mode, a check_test.Pane in Paned but a bool elsewhere; " ++
+            "a value of a window's state has one type in every kind it is read in",
+    );
+}
+
 test "a machine that names no windows closes none, and an openAt opens a kind whose start takes no slot" {
     try expectProblem(
         machineOf(&.{home(&.{.{ .name = .shut, .do = .close }})}, &.{}),

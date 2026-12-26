@@ -965,8 +965,10 @@ document and many at once.
 - **Live state.** The machine's `state` is the app's, read with `.state(…)`; a kind's `state` is
   its windows', read with `.window(.@"a.b")` where a window is: a view's actions and `requires`, a
   route reached in a window, a task or a source of a kind. It has one type in every kind it is read
-  in. The app core gives it with `windowState(kind, window, running)`, asked once per message for
-  each window a condition reads it in.
+  in, a route's `on` in every kind the route is reached in; a kind it is not read in may have a
+  value of that name of another type. The app core gives it with
+  `windowState(kind, window, running)`, asked once per message for each window a condition reads
+  it in.
 - **Hooks.** Each hook is handed the window it is about, or none: `viewModel`, `validate`, `edit`,
   `onRefused`, `onOpen`, `onClose`, `whyNot` and `slice` get the window of the view, `onAction`
   the window that takes the action, none for an action of the app, and

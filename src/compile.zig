@@ -191,10 +191,12 @@ pub fn Compiled(comptime d: def.Machine) type {
                 @compileError("no kind of window has " ++ path ++ " in its state");
         }
         /// The value at `path` of `state`, the live state of a window of a kind
-        /// a condition reads it in, whose state has it.
+        /// a condition reads it in. A kind it is read in has it of `WindowValue(path)`
+        /// (`check.windowReads`), so a kind that has it of another type, or not at all, is one it
+        /// is not read in.
         pub fn windowValue(comptime path: []const u8, state: *const WindowState) WindowValue(path) {
             switch (state.*) {
-                inline else => |*of_kind| if (comptime check.fieldAt(@TypeOf(of_kind.*), path) == null)
+                inline else => |*of_kind| if (comptime check.fieldAt(@TypeOf(of_kind.*), path) != WindowValue(path))
                     unreachable
                 else
                     return stateValue(path, of_kind),
