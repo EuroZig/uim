@@ -2526,6 +2526,10 @@ every way what the tables don't say:
   before that operation goes on with its `then`; and when a call ends, before its own `then` or
   error route is followed. What such a call leads to in the window, the end of the call in its
   slot or the target of an `.openAt`, is taken between those two steps.
+- **A `.cancelOf`.** Its target is followed over the stack as it is, and, where an effect of the
+  machine takes a turn and the call in the slot is of the operation it names, also once that
+  call is done: a step that waits for the turn of its effect ends `Cancelled` inside the
+  action's message (section 2), and the call ends there, as above, before the target.
 
 The list allocates nothing: it is held in arrays whose sizes `uim.stacks.Sizes` names, and a
 machine too large for them is refused with the size to raise, such as `the machine is too large

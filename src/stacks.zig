@@ -48,6 +48,10 @@
 //!   stands in the machine, is followed from every state whose slot is free.
 //! - An `.over` shows its view, and its target is followed in the same
 //!   message over the stack that makes.
+//! - A `.cancelOf` goes on at its target over the stack as it is, and, where
+//!   an effect takes a turn and the call in the slot is of its operation,
+//!   once that call ended: its step may wait for the turn of its effect, and
+//!   end `Cancelled` inside the action's message.
 //! - Each dialog the model opens in the kind (`opens`) opens over every
 //!   stack between two messages that holds no such dialog, where the slot
 //!   holds no blocking call that asks nothing and no question is on top; its
@@ -66,7 +70,8 @@
 //! two steps of one message. The listing keeps what is left of the message
 //! with the state (`Call`, a resume) and takes those steps there. Only a
 //! machine with a blocking or detached operation that writes a subject has
-//! such states.
+//! such states, and one whose `.cancelOf` ends the call in the slot, whose
+//! target is a resume of its own.
 //!
 //! What is listed is what the machine allows, not what happens: a stack no
 //! session reaches is among them where it takes an error no executor gives.
@@ -169,6 +174,9 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
         /// Does an effect take a turn, and a blocking or detached operation write a subject?
         /// Then a call may begin, and end, inside the message of another.
         waiting: bool,
+        /// Does an effect take a turn? Then a step may wait for it, and a `.cancelOf` end such
+        /// a step's call inside its own message.
+        turns: bool,
         /// The state being followed: its resumes and its stack, or the stack an `.over` showed
         /// while its target is followed.
         resumes: [sizes.resumes]Call,
@@ -192,13 +200,22 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
         /// What a row holds before its resumes: the kind, the operation and the `then` of
         /// the call in the slot, and the count of the resumes.
         const head = 4;
-        const width = head + 2 * sizes.resumes + max_depth;
+        const width = head + Call.words * sizes.resumes + max_depth;
 
         /// A call: its operation, and the `then` of the action that replaces its own. In the
         /// slot, the blocking or detached call that holds it. As a resume, a call whose
         /// message is not over: a concurrent one that goes on with its `then` or fails at its
-        /// first step, or one that ended and whose `then` or error route is to be followed.
-        const Call = struct { op: u16 = none, then: u16 = none };
+        /// first step, or one that ended and whose `then` or error route is to be followed;
+        /// or, with no operation, the `target` of a `.cancelOf` whose call ended first, by its
+        /// place among the `then`s, `then` that of its action.
+        const Call = struct {
+            op: u16 = none,
+            then: u16 = none,
+            target: u16 = none,
+
+            /// The words of a row a resume takes.
+            const words = 3;
+        };
 
         /// Where a target is followed: in a window of `kind` whose slot `slot` holds, with
         /// the first `resumes` of the state's resumes left and the first `len` views of
@@ -223,6 +240,7 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
             for (t.effects) |effect| turns = turns or effect.turn != null;
             var writers = false;
             for (t.operations) |op| writers = writers or (op.mode != .concurrent and writes(op));
+            e.turns = turns;
             e.waiting = turns and writers;
         }
 
@@ -283,7 +301,7 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
         /// The views of the state `i`.
         fn stackOf(e: *const Self, i: usize) []const u16 {
             const row = &e.rows[i];
-            return row[head + 2 * row[3] .. e.lens[i]];
+            return row[head + Call.words * row[3] .. e.lens[i]];
         }
 
         /// Does a call of `op` take the turn of a subject?
@@ -427,17 +445,15 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
             row[2] = at.slot.then;
             var n: usize = head;
             for (e.resumes[0..at.resumes]) |call| {
-                row[n] = call.op;
-                row[n + 1] = call.then;
-                n += 2;
+                row[n..][0..Call.words].* = .{ call.op, call.then, call.target };
+                n += Call.words;
             }
             var resumes = at.resumes;
             if (more) |call| {
                 if (resumes == sizes.resumes)
                     return e.tooLarge("more than ", sizes.resumes, " calls wait to go on in one message", "resumes");
-                row[n] = call.op;
-                row[n + 1] = call.then;
-                n += 2;
+                row[n..][0..Call.words].* = .{ call.op, call.then, call.target };
+                n += Call.words;
                 resumes += 1;
             }
             row[3] = @intCast(resumes);
@@ -466,7 +482,8 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
             const slot: Call = .{ .op = row[1], .then = row[2] };
             const resumes: usize = row[3];
             for (e.resumes[0..resumes], 0..) |*call, r| {
-                call.* = .{ .op = row[head + 2 * r], .then = row[head + 2 * r + 1] };
+                const words = row[head + Call.words * r ..][0..Call.words];
+                call.* = .{ .op = words[0], .then = words[1], .target = words[2] };
             }
             const views = e.stackOf(i);
             @memcpy(e.stack[0..views.len], views);
@@ -550,6 +567,8 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
         /// route, or is done, a blocking or a concurrent one with its `then`, a detached one
         /// leaving the stack as it is.
         fn ended(e: *Self, at: At, call: Call) void {
+            // The target of a `.cancelOf`, once the call it ended is done.
+            if (call.op == none) return e.go(at, e.thens[call.target], call.then, none);
             const op = &e.t.operations[call.op];
             e.failed(at, call.op);
             if (op.mode == .detached) return e.arrive(at, e.stack[0..at.len], null);
@@ -655,8 +674,28 @@ pub fn Listing(comptime max_depth: usize, comptime sizes: Sizes) type {
                     if (at.len != 0 and t.views[stack[at.len - 1]].kind != .main) under.len -= 1;
                     e.go(under, inner.*, then, via);
                 },
-                // The calls it cancels end later, by their own routes: it changes no stack.
-                .cancel_of => |x| e.go(at, x.target.*, then, via),
+                // The calls it cancels end later, by their own routes: it changes no stack. But
+                // where the call in the slot is of the operation and its step waits for the turn
+                // of its effect, it ends first, and the target is followed once it is done.
+                .cancel_of => |x| {
+                    e.go(at, x.target.*, then, via);
+                    if (!e.turns or at.slot.op != x.operation) return;
+                    const goes: Call = .{ .then = then, .target = e.thenOf(x.target.*) };
+                    if (goes.target == none) return;
+                    if (at.resumes == sizes.resumes) return e.tooLarge(
+                        "more than ",
+                        sizes.resumes,
+                        " calls wait to go on in one message",
+                        "resumes",
+                    );
+                    var free = at;
+                    free.slot = .{};
+                    free.resumes += 1;
+                    const kept = e.resumes[at.resumes];
+                    e.resumes[at.resumes] = goes;
+                    e.arrive(free, stack, at.slot);
+                    e.resumes[at.resumes] = kept;
+                },
                 // The view is shown, and its target followed over the stack that makes.
                 .over => |x| {
                     var open: [max_depth + 1]u16 = undefined;
