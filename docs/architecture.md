@@ -1132,7 +1132,9 @@ seed gives (**On a scheduler**, below):
 - **Choosing.** The session chooses on the core thread, in the event callback, where it may read
   the runtime and the app core: among the actions of the last shown event, with payloads and
   edits, misuses, cancels, tasks, changes from outside, posts and ends of runs, which it sends
-  with `Host.endRun`, as a shell does for a run of its own. Where the view offers the
+  with `Host.endRun`, as a shell does for a run of its own, and, while two windows or more are
+  open, reports that one of them came to the front, whatever it shows or blocks, which holds where
+  its answer comes: the window came to the front after every other. Where the view offers the
   action that quits, the session sends it once in `quit_weight` (128) sends of an action, and
   chooses among the others otherwise: a session of a few hundred messages quits about once, with
   calls in flight or none. It queues each message with the host, and knows the event that
@@ -1802,9 +1804,10 @@ on, so a replay refuses a log of another machine and says where it takes another
 
 - **What is recorded.** The runtime's optional `recorder` is told each message it receives,
   with its data, before it handles it: a `Runtime(M).Input`, one case per message function
-  (`start`, `send`, `edit`, `resolve`, `progress`, `cancel`, `notify`, `start_task`, `post`,
-  `post_task`, `end_run`, `refresh`, `refuse`); a `send`, an `edit` and a `start_task` with the
-  window they name, none for the app; a result, a failure and a progress report with the step of
+  (`start`, `send`, `edit`, `resolve`, `progress`, `cancel`, `notify`, `start_task`, `front`,
+  `post`, `post_task`, `end_run`, `refresh`, `refuse`); a `send`, an `edit`, a `start_task` and a
+  `front` with the window they name, none for the app, so a replay brings the windows to the
+  front in the same order; a result, a failure and a progress report with the step of
   their call they report for, beside its id. A window opens and closes by the messages, so a
   replay hands out the same window ids. Refused messages are recorded too, and a message a
   driver could not read, `refuse`, with the window it was sent to, null for none: a refused
@@ -2019,6 +2022,9 @@ one message at a time from its **mailbox**:
   starts, in a window for a task of a kind and in none for one of the app
 - `cancel(id)`: Shells (the user pressed Cancel); the core then tells the executor of the effect
   in flight
+- `front(window)`: Shells, where the platform makes a window the one in front, whatever it shows
+  and whatever blocks it: the core counts it in the window's `front`, as a window it brings
+  forward itself, and the app core hears of it (`onFront`)
 
 Messages are handled in arrival order. When results arrive in an awkward order, call ids
 (§7.1) sort it out; no locks around the model are needed.
@@ -2095,7 +2101,8 @@ return values:
 the effects and of the sources, and four callbacks, and it has one function per message of
 §6.2. A message of the user's names the window it was sent in, or none for the app:
 `send(window, action, payload, revision)`, `edit(window, fields, revision)`,
-`startTask(window, task)`, and the query `slice(arena, window, list, offset, limit, revision)`.
+`startTask(window, task)`, `front(window)`, and the query
+`slice(arena, window, list, offset, limit, revision)`.
 Its events are the runtime's, with every open window, the app's actions and the app's error,
 whichever machine it runs: one that names no windows has its one window in each.
 
@@ -2561,6 +2568,10 @@ uint64_t app_resolve(app_core *, uint64_t request_id, uint32_t step, app_effect_
 // Fails a shell effect with an error without data; `cause` may be NULL. Its message is a resolve.
 uint64_t app_fail(app_core *, uint64_t request_id, uint32_t step, app_error_id error_id, const char *cause);
 uint64_t app_cancel(app_core *, uint64_t request_id);  // of the call, whatever step it is at
+// The window came to the front, as the person brought it forward: sent wherever the platform makes
+// a window the one in front, whatever it shows and whatever blocks it. One for a window that
+// closed, or after the session ended, leads to no event.
+uint64_t app_front(app_core *, app_window_id window);
 uint64_t app_notify(app_core *, app_notification_id kind, const void *data);  // a kind no source posts
 // What the shell's run `run_id` posts: a kind or a task its source names; one of a run that is
 // off is dropped. And that it ended by itself, with an error or NULL.

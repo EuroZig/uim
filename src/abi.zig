@@ -194,9 +194,9 @@ pub const Sender = host_mod.Sender;
 /// `id` what it was about: the id of the action of a `send`, of the form of
 /// an `edit`, of the kind of a `notify` and of the task of a `start_task`,
 /// the request id of a `progress`, a `resolve` and a `cancel`, an
-/// executor's among them, and the run id of a `post`, a `post_task` and an
-/// `end_run`, a runner's among them. `has_id` is 0 for a `start`, and for an
-/// id the machine doesn't have.
+/// executor's among them, the window id of a `front`, and the run id of a
+/// `post`, a `post_task` and an `end_run`, a runner's among them. `has_id`
+/// is 0 for a `start`, and for an id the machine doesn't have.
 pub const Answers = extern struct {
     number: u64,
     message: MessageKind,
@@ -444,6 +444,7 @@ pub const MessageKind = enum(u32) {
     post = 8,
     post_task = 9,
     end_run = 10,
+    front = 11,
 };
 
 /// A message was refused and nothing ran: the event's `answers` says which.
@@ -688,6 +689,7 @@ fn idOfMessage(comptime M: type, message: rt_mod.Runtime(M).Message) ?u64 {
         .notify => |kind| if (kind) |x| m.indexOf(x) else null,
         .progress, .resolve, .cancel => |request_id| request_id,
         .start_task => |task| m.indexOf(task),
+        .front => |window| window,
         .post, .post_task, .end_run => |run_id| run_id,
     };
 }
@@ -1198,6 +1200,11 @@ pub fn Abi(comptime Project: type) type {
             return core.host.cancel(request_id);
         }
 
+        pub fn front(core: *Core, window: u64) callconv(.c) u64 {
+            if (!core.started.load(.acquire)) return 0;
+            return core.host.front(window);
+        }
+
         /// `kind` is the id of the notification kind. It says what `data` points to.
         pub fn notify(core: *Core, kind: u32, data: Shaped) callconv(.c) u64 {
             if (!core.started.load(.acquire)) return 0;
@@ -1430,16 +1437,16 @@ fn oom() noreturn {
 
 /// The functions `exportAll` exports, without the prefix.
 pub const function_names = [_][]const u8{
-    "create",        "destroy", "start",  "send",          "edit",           "progress",
-    "resolve",       "fail",    "cancel", "notify",        "post",           "post_task",
-    "end_run",       "slice",   "record", "release_event", "release_effect", "release_run",
-    "release_range",
+    "create",      "destroy",       "start",  "send",   "edit",          "progress",
+    "resolve",     "fail",          "cancel", "front",  "notify",        "post",
+    "post_task",   "end_run",       "slice",  "record", "release_event", "release_effect",
+    "release_run", "release_range",
 };
 
 /// Exports the ABI of `Project` as `<prefix>_create`, `<prefix>_destroy`,
 /// `<prefix>_start`, `<prefix>_send`, `<prefix>_edit`, `<prefix>_progress`,
-/// `<prefix>_resolve`, `<prefix>_fail`, `<prefix>_cancel`, `<prefix>_notify`, `<prefix>_post`,
-/// `<prefix>_post_task`, `<prefix>_end_run`, `<prefix>_slice`, `<prefix>_record`,
+/// `<prefix>_resolve`, `<prefix>_fail`, `<prefix>_cancel`, `<prefix>_front`, `<prefix>_notify`,
+/// `<prefix>_post`, `<prefix>_post_task`, `<prefix>_end_run`, `<prefix>_slice`, `<prefix>_record`,
 /// `<prefix>_release_event`, `<prefix>_release_effect`, `<prefix>_release_run` and
 /// `<prefix>_release_range`.
 pub fn exportAll(comptime Project: type, comptime prefix: []const u8) void {

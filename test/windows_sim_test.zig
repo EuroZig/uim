@@ -2,7 +2,7 @@
 //! reaches the points of each kind, a session has two windows of one kind and of two kinds at
 //! once and sends the app's actions to no window, an invariant that fails names its window, a
 //! quit leaves a window whose close waited as it is, and a session through a host sends to every
-//! window and to the app.
+//! window and to the app, and reports that one window or another came to the front.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -261,10 +261,13 @@ test "sessions through a host reach the points of the windows and of a form, on 
         .{ .action = .{ .view = .LibraryView, .action = .open } },
     };
     var on_scheduler: S.PointSet = .{};
+    // The sessions report that a window came to the front, each report holding it in front.
+    var fronts: usize = 0;
     for (0..24) |seed| {
         const course = try S.courseScheduled(gpa, &mk, seed, 150);
         defer course.deinit();
         try expect(course.problem == null);
+        for (course.history) |e| fronts += @intFromBool(e == .message and e.message.input == .front);
         // The replay of its history counts the same, the points of the windows among them.
         var replayed: S.PointSet = .{};
         if (try S.replayHostedCounting(gpa, &mk, course.history, &replayed)) |v| {
@@ -275,6 +278,7 @@ test "sessions through a host reach the points of the windows and of a form, on 
         try expect(replayed.eql(&course.reached));
         on_scheduler.add(&course.reached);
     }
+    try expect(fronts != 0);
     for (expected) |p| {
         if (!on_scheduler.has(p)) std.debug.print("no session on a scheduler reached {f}\n", .{p});
         try expect(on_scheduler.has(p));

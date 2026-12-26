@@ -1598,7 +1598,8 @@ const fixed_types =
     \\    $P_MESSAGE_START_TASK = 7,
     \\    $P_MESSAGE_POST = 8,
     \\    $P_MESSAGE_POST_TASK = 9,
-    \\    $P_MESSAGE_END_RUN = 10
+    \\    $P_MESSAGE_END_RUN = 10,
+    \\    $P_MESSAGE_FRONT = 11
     \\} $p_message;
     \\
     \\/* Who sent a message: the shell, an executor of the core (the outcome
@@ -1611,9 +1612,10 @@ const fixed_types =
     \\ * `id` what it was about: the id of the action of a send, of the form of
     \\ * an edit, of the kind of a notify and of the task of a start_task, the
     \\ * request id of a progress, a resolve and a cancel, an executor's among
-    \\ * them, and the run id of a post, a post_task and an end_run, a runner's
-    \\ * among them. A message leads to one event or none: an event that answers
-    \\ * a later number tells that a message before it was handled with none. */
+    \\ * them, the window id of a front, and the run id of a post, a post_task
+    \\ * and an end_run, a runner's among them. A message leads to one event or
+    \\ * none: an event that answers a later number tells that a message before
+    \\ * it was handled with none. */
     \\typedef struct $p_answers {
     \\    uint64_t number;
     \\    $p_message message;
@@ -1824,6 +1826,13 @@ const fixed_functions =
     \\uint64_t $p_fail($p_core *core, uint64_t request_id, uint32_t step, $p_error_id error_id, const char *cause);
     \\/* Asks to cancel the call `request_id`, whatever step it is at. */
     \\uint64_t $p_cancel($p_core *core, uint64_t request_id);
+    \\/* The window `window` came to the front, as the person brought it forward:
+    \\ * send it wherever the platform makes a window the one in front, whatever
+    \\ * the window shows and whatever blocks it. The core counts it in `front`
+    \\ * of $p_window, as a window it brings forward itself. Nothing navigates.
+    \\ * One for a window that closed, or after the session ended, leads to no
+    \\ * event. */
+    \\uint64_t $p_front($p_core *core, uint64_t window);
     \\/* `kind` says what `data` points to: a kind no source posts. */
     \\uint64_t $p_notify($p_core *core, $p_notification_id kind, const void *data);
     \\/* What a run of a source of the shell's posts, under its `run_id`: a
@@ -1884,7 +1893,7 @@ const fixed_constants = [_][]const u8{
     "MESSAGE_PROGRESS",      "MESSAGE_RESOLVE",   "MESSAGE_CANCEL",  "MESSAGE_START_TASK", "MESSAGE_POST",
     "MESSAGE_POST_TASK",     "MESSAGE_END_RUN",   "SENDER_SHELL",    "SENDER_EXECUTOR",    "SENDER_RUNNER",
     "UIM_H",                 "ZERO",              "QUIT_NONE",       "QUIT_DECIDING",      "QUIT_WAITING",
-    "COVERED_NONE",          "COVERED_TRANSIENT", "COVERED_DIALOG",
+    "COVERED_NONE",          "COVERED_TRANSIENT", "COVERED_DIALOG",  "MESSAGE_FRONT",
 } ++ rejected_constants ++ create_failure_constants;
 
 /// `CREATE_FAILURE_<KIND>` for every kind of `abi.CreateFailureKind`.

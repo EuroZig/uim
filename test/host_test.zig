@@ -361,7 +361,7 @@ fn describe(w: *Io.Writer, event: *const abi.Event) Io.Writer.Error!void {
                     std.fmt.bufPrint(&buf, "notify:{s}", .{nameOf(g.NotificationKind, m.id)}) catch unreachable
                 else
                     "notify",
-                .progress, .resolve, .cancel, .post, .post_task, .end_run => std.fmt.bufPrint(
+                .progress, .resolve, .cancel, .post, .post_task, .end_run, .front => std.fmt.bufPrint(
                     &buf,
                     "{t}:{d}",
                     .{ m.message, m.id },

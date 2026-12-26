@@ -935,6 +935,8 @@ pub fn Runtime(comptime M: type) type {
             resolve: u64,
             cancel: u64,
             start_task: M.Task,
+            /// The id of the window.
+            front: u64,
             /// The id of the run.
             post: u64,
             post_task: u64,
@@ -994,6 +996,8 @@ pub fn Runtime(comptime M: type) type {
                 onClose: *const fn (*anyopaque, M.WindowRef, Frame) void,
                 onOpenWindow: *const fn (*anyopaque, M.WindowRef) void,
                 onCloseWindow: *const fn (*anyopaque, M.WindowRef) void,
+                /// Null where the implementation declares no `onFront`.
+                onFront: ?*const fn (*anyopaque, M.WindowRef, u64) void,
                 onExternal: *const fn (*anyopaque, ?M.WindowRef, M.Notification) void,
                 sources: *const fn (Allocator, *const anyopaque, ?M.WindowRef, M.Source) []const M.SourceRequest,
                 onSourceEnded: *const fn (*anyopaque, ?M.WindowRef, M.SourceRequest, ?OpError) void,
@@ -1156,6 +1160,10 @@ pub fn Runtime(comptime M: type) type {
             /// - `onOpenWindow(window) void`, before the first view of a window opens, and
             ///   `onCloseWindow(window) void`, after its last view closed: set up and discard
             ///   what is a window's. A `.reopen` is a close and an open of the same id.
+            /// - `onFront(window, front: u64) void`: the window came to the front, as it opened,
+            ///   as the runtime brought it forward, or as the shell reported (`Runtime.front`);
+            ///   `front` is its count, greater than that of every window before it, as `front` of
+            ///   its entry in a shown event says.
             pub fn of(impl: anytype) App {
                 const T = @typeInfo(@TypeOf(impl)).pointer.child;
                 if (comptime check.appCore(T, M)) |problem| @compileError(problem);
@@ -1230,6 +1238,9 @@ pub fn Runtime(comptime M: type) type {
                     }
                     fn onCloseWindow(p: *anyopaque, window: M.WindowRef) void {
                         if (comptime @hasDecl(T, "onCloseWindow")) self(p).onCloseWindow(window);
+                    }
+                    fn onFront(p: *anyopaque, window: M.WindowRef, count: u64) void {
+                        self(p).onFront(window, count);
                     }
                     fn prepare(a: Allocator, p: *const anyopaque, call: *const OpCall) Made {
                         if (comptime !has_operations) unreachable;
@@ -1509,6 +1520,7 @@ pub fn Runtime(comptime M: type) type {
                         .reopens = reopens,
                         .onOpenWindow = onOpenWindow,
                         .onCloseWindow = onCloseWindow,
+                        .onFront = if (@hasDecl(T, "onFront")) onFront else null,
                         .prepare = prepare,
                         .subject = subject,
                         .step = step,
@@ -1902,6 +1914,8 @@ pub fn Runtime(comptime M: type) type {
             notify: M.Notification,
             /// `window` is null for a task of the app.
             start_task: struct { window: ?u64, task: M.Task },
+            /// The window that came to the front.
+            front: u64,
             post: struct { run: u64, notification: M.Notification },
             post_task: struct { run: u64, task: M.Task },
             end_run: struct { run: u64, @"error": ?OpError },
@@ -1920,6 +1934,7 @@ pub fn Runtime(comptime M: type) type {
                     .cancel => |id| rt.cancel(id),
                     .notify => |n| rt.notify(n),
                     .start_task => |t| rt.startTask(t.window, t.task),
+                    .front => |id| rt.front(id),
                     .post => |p| rt.post(p.run, p.notification),
                     .post_task => |p| rt.postTask(p.run, p.task),
                     .end_run => |e| rt.endRun(e.run, e.@"error"),
@@ -3170,6 +3185,25 @@ pub fn Runtime(comptime M: type) type {
             return rt.after(rt.guard(rt.snapshot()));
         }
 
+        /// Reports that the window `window` came to the front, as the person brought it
+        /// forward: it is counted in the same `front` as a window the runtime brings forward
+        /// itself, and the app core hears of it (`App.onFront`). Taken whatever the window shows
+        /// on top, whatever call blocks it, while it closes and while the app quits; nothing
+        /// navigates. One to a window that closed is `stale`, to an id never handed out
+        /// `unknown_request`.
+        pub fn front(rt: *Self, window: u64) Event {
+            rt.heard(.{ .front = window });
+            const message: Message = .{ .front = window };
+            if (rt.gate(message, false)) |ev| return rt.after(ev);
+            const w = switch (rt.lookup(message, window)) {
+                .open => |w| w,
+                .refused => |ev| return rt.after(ev),
+            };
+            rt.begin();
+            rt.toFront(w);
+            return rt.after(rt.guard(rt.snapshot()));
+        }
+
         /// Reports edited fields of a form of the window `window` (not an
         /// action: nothing navigates). Rejected if stale, if the window is
         /// closing or no open view of it has the form. It is counted in the
@@ -3490,12 +3524,12 @@ pub fn Runtime(comptime M: type) type {
                 .new => not_running,
                 .running => null,
                 .deciding => switch (message) {
-                    .resolve, .progress, .start, .post, .post_task, .end_run, .send, .edit, .cancel => null,
+                    .resolve, .progress, .start, .post, .post_task, .end_run, .send, .edit, .cancel, .front => null,
                     .notify, .start_task => reject(message, .busy, deciding),
                 },
                 .quitting => switch (message) {
                     // `refresh` names `start`, which `start` itself never asks the gate of.
-                    .resolve, .progress, .start, .post, .post_task, .end_run => null,
+                    .resolve, .progress, .start, .post, .post_task, .end_run, .front => null,
                     .send, .edit, .notify, .cancel, .start_task => reject(message, .busy, "the app is quitting"),
                 },
                 .finished => if (late) .finished else not_running,
@@ -5121,11 +5155,16 @@ pub fn Runtime(comptime M: type) type {
             return null;
         }
 
+        /// `w` came to the front: it opened, the runtime brought it forward, or the shell
+        /// reported it. The app core hears it with its count.
         fn toFront(rt: *Self, w: *Window) void {
             // No window came to the front after the last that was counted.
             Always.at(.fronts_counted, w.front <= rt.fronts);
             rt.fronts += 1;
             w.front = rt.fronts;
+            const hook = rt.app.vtable.onFront orelse return;
+            hook(rt.app.ptr, w.ref(), w.front);
+            rt.changed();
         }
 
         /// Begins `w`, which just opened or took new params, at its kind's

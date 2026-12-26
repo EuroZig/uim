@@ -116,6 +116,10 @@ with the same steps ([getting-started.md](getting-started.md), section 4).
   those in the menu bar.
 - [ ] **Bring forward** the windows whose `front` grew since the shell drew them, in the order of
   their numbers.
+- [ ] **Report the window the person brought forward** with `app_front(core, window)`, wherever
+  the platform makes a window the one in front, whatever it shows and whatever blocks it: its
+  `front` grows past every other's, and the app core hears of it. It draws nothing new, and one
+  for a window that closed meanwhile leads to no event.
 - [ ] **The person's close of a window is an action**: send the action whose `do` is `.close` to the
   window, and keep the window until an event leaves it out. A window that is `closing` waits for
   its calls: it offers the action that quits and no other.

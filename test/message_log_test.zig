@@ -168,11 +168,14 @@ test "a replayed session of every kind of message reaches the state and the view
     }
     // The simulator sends every kind of message but a refusal, which a driver
     // sends for a message it could not read, the end of a run, which a runner
-    // tells of (below), and a refresh: a session reads what the events show.
+    // tells of (below), a refresh: a session reads what the events show, and a report that a
+    // window came to the front, which a session sends where two windows are open, and the
+    // machine has one (front_test.zig records and replays one).
     var all: std.EnumSet(Kind) = .full;
     all.remove(.refuse);
     all.remove(.end_run);
     all.remove(.refresh);
+    all.remove(.front);
     try expect(kinds.supersetOf(all));
 }
 

@@ -355,6 +355,7 @@ pub fn Follow(comptime M: type) type {
                 .send => |s| s.window,
                 .edit => |e| e.window,
                 .start_task => |t| t.window,
+                .front => |id| id,
                 .refuse => |r| r.window,
                 else => null,
             };

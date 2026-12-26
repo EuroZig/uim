@@ -980,7 +980,9 @@ document and many at once.
   call has `call.window`, the window it was made in, null for none; `onExternal`, `sources` and
   `onSourceEnded` get the window of the run, null for a source of the app or a `notify`;
   `onOpenWindow(window)` and `onCloseWindow(window)` hear of a window that opens and closes, a
-  `.reopen` being a close and an open of the same id.
+  `.reopen` being a close and an open of the same id, and `onFront(window, count)` of one that
+  came to the front, as it opened, as the runtime brought it forward or as the shell reported
+  (`front`), with its `front`.
 - **No window.** A session with no window open is a normal state: the event lists no window, and
   the app's actions. A window with no view open while its own blocking call runs is listed with an
   empty stack, and so is a closing one, which waits for its calls; one with no view, no blocking
@@ -2701,6 +2703,11 @@ notification an interval posts (section 7.3).
 - `startTask(window, task)` starts a background task no source, action or operation starts, in a
   window of its kind, or with none for a task of the app. One whose call is cancelling marks
   it, whatever its `while_running` (section 5.1).
+- `front(window)` reports that the window came to the front, as the person brought it forward:
+  taken whatever the window shows on top, whatever call blocks it, while it closes and while the
+  app quits, and counted in the same `front` as a window the runtime brings forward itself.
+  Nothing navigates. One to a window that closed is `stale`, to an id never handed out
+  `unknown_request`.
 - `progress(request_id, step, data)` reports progress for the effect at `step` of a call, the
   step it waits at. Data of another effect is refused (section 5).
 - `cancel(request_id)` marks a cancellable call as cancelling and shows the top view again;
@@ -2743,8 +2750,9 @@ notification an interval posts (section 7.3).
     it (`Runtime(M).One`, above)
 - `recorder`, if a driver sets one, is told each message with its data before the runtime
   handles it, refused ones too: `start`, `send`, `edit`, `resolve`, `progress`, `cancel`,
-  `notify`, `refresh`, `start_task`, `post`, `post_task`, `end_run`, and a message a driver could
-  not read, `refuse(window, rejected)`, with the window it was sent to, null for none. No query
+  `notify`, `refresh`, `start_task`, `front`, `post`, `post_task`, `end_run`, and a message a
+  driver could not read, `refuse(window, rejected)`, with the window it was sent to, null for
+  none. No query
   is a message, and turning a run on or off follows from the messages. Handed to a fresh runtime
   in the same order, on an app core made the same way, the messages reach the same state: a log records
   and replays a session ([architecture.md](architecture.md), section 5.2).

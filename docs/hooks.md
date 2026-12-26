@@ -9,7 +9,7 @@ when the machine needs it, when the runtime calls it, on which thread, and what 
 - [How the runtime calls a hook](#how-the-runtime-calls-a-hook)
 - [The live state](#the-live-state): `state`, `windowState`, `project`, `given`
 - [Views and windows](#views-and-windows): `viewModel`, `appErrorModel`, `slice`, `onOpen`,
-  `onClose`, `onOpenWindow`, `onCloseWindow`, `opens`
+  `onClose`, `onOpenWindow`, `onCloseWindow`, `onFront`, `opens`
 - [Forms](#forms): `validate`, `edit`, `onRefused`
 - [Actions](#actions): `onAction`
 - [Calls](#calls): `prepare`, `subject`, `step`, `applyError`, `onProgress`, `doing`, `reopens`
@@ -41,9 +41,10 @@ the core's type: `core.viewModel(arena, view, …)`.
   hook may be called more than once for the same model, and its answer is kept no longer than
   the entry says.
 - **The other hooks change the model**: `step`, `applyError`, `onProgress`, `edit`, `onRefused`,
-  `onAction`, `onOpen`, `onClose`, `onOpenWindow`, `onCloseWindow`, `onExternal` and `onSourceEnded` take
-  `*Core`. After each, the runtime forgets the live state, the answers of the projections, what
-  the actions are given and what `validate` said, and asks again where it needs them.
+  `onAction`, `onOpen`, `onClose`, `onOpenWindow`, `onCloseWindow`, `onFront`, `onExternal` and
+  `onSourceEnded` take `*Core`. After each, the runtime forgets the live state, the answers of the
+  projections, what the actions are given and what `validate` said, and asks again where it needs
+  them.
 - **One thread at a time.** The runtime is not thread-safe, and every hook runs on the thread
   that drives it, never two at once: the host's core thread for an app (`uim.Host`, and the C ABI
   built on it, from `create` to `destroy`), the test's thread for a journey, and the core thread
@@ -240,6 +241,22 @@ pub fn onCloseWindow(c: *Core, window: M.WindowRef) void
 - A window opened, before its first view opens, and closed, after its last view closed: set up
   and discard what is the window's, kept by its id. A `.reopen` is a close and an open of the same
   id.
+
+**`onFront`**
+
+```zig
+pub fn onFront(c: *Core, window: M.WindowRef, front: u64) void
+```
+
+- Optional.
+- The window came to the front: as it opened, after `onOpenWindow`, as the runtime brought it
+  forward (an `.open` or an `.openAt` of a window that is open, a `.reopen` to params another
+  window has), or as the shell reported that the person brought it forward (`Runtime.front`,
+  `<prefix>_front`), whatever it shows and whatever blocks it. `front` is its count, greater than
+  that of every window that came to the front before it, as `front` of its entry in a shown event
+  holds it: an app core that keeps it for each window knows their order, the one in front last.
+- Called in the message that brought the window forward, and in a replay of a log in the same
+  order.
 
 **`opens`**
 

@@ -457,7 +457,7 @@ const edit_tries = 4;
 /// A form value longer than a field usually takes.
 const long_text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 
-const Choice = enum { send, edit, misuse, finish, fail, progress, cancel, task, change, post, late, end };
+const Choice = enum { send, edit, misuse, finish, fail, progress, cancel, task, change, post, late, end, front };
 
 /// `x` as JSON text without what is absent, for the trace of a session: each value as a message
 /// log holds it (`message_log.writeValue`), so a secret is in no trace.
@@ -1257,10 +1257,13 @@ pub fn Simulation(comptime M: type) type {
                     // A machine whose runs never end draws nothing for an end, and takes the
                     // course it takes without it.
                     if (choice == .end and ended_sources.count == 0) continue;
+                    if (choice == .front) continue;
                     if (choice != .send) kept.* = r.boolean();
                 }
                 out.hold = r.boolean();
                 for (&out.actions) |*kept| kept.* = r.boolean();
+                // Drawn last, so the features before it are those drawn without it.
+                out.kinds[@backingInt(Choice.front)] = r.boolean();
                 return out;
             }
 
@@ -3699,6 +3702,7 @@ pub fn Simulation(comptime M: type) type {
                 // session holds as the shell: as likely as that the session finishes that one.
                 const passed: u32 = if (sim.lateNow() != null) 6 else 0;
                 const unreported: u32 = @intFromBool(sim.passedUnreported() != null);
+                const windows: u32 = @intFromBool(if (sim.shownNow()) |shown| shown.windows.len >= 2 else false);
                 var out: [@typeInfo(Choice).@"enum".field_names.len]u32 = undefined;
                 for (&out, 0..) |*w, i| {
                     const choice: Choice = @fromBackingInt(@intCast(i));
@@ -3715,6 +3719,9 @@ pub fn Simulation(comptime M: type) type {
                         .post => runs_on,
                         .late => passed + late_weight * unreported,
                         .end => ends_on + end_weight * unended,
+                        // Where one window is open, a session takes the course it takes without
+                        // the report.
+                        .front => windows,
                     };
                 }
                 return out;
@@ -3774,6 +3781,7 @@ pub fn Simulation(comptime M: type) type {
                         return sim.pickTask(free_tasks[r.uintLessThan(usize, free_tasks.len)]);
                     },
                     .change => return sim.change(.{ .seed = r.int(u32) }),
+                    .front => return sim.pickFront(),
                     .post => {
                         if (comptime !has_sources) return false;
                         const runs = sim.rt.runsOn(sim.scratch.allocator());
@@ -4673,6 +4681,24 @@ pub fn Simulation(comptime M: type) type {
                 });
                 const input: Rt.Input = .{ .start_task = .{ .window = id, .task = which } };
                 return sim.session.?.queue(input, .{ .expect = .any, .what = what });
+            }
+
+            /// Reports that one of the open windows came to the front, as a shell does when the
+            /// person brings one forward, whatever it shows and whatever blocks it. False where
+            /// fewer than two windows are open.
+            fn pickFront(sim: *Simulator) Err!bool {
+                const shown = sim.shownNow() orelse return false;
+                if (shown.windows.len < 2) return false;
+                const w = &shown.windows[sim.random().uintLessThan(usize, shown.windows.len)];
+                const what = try sim.scratch.allocator().print("front{s}", .{
+                    try whereTo(sim.scratch.allocator(), w),
+                });
+                return sim.session.?.queue(.{ .front = w.id }, .{
+                    .expect = .taken,
+                    .says = "a report that an open window came to the front was rejected",
+                    .what = what,
+                    .front = w.id,
+                });
             }
 
             /// A start marked the call of `mark`: a mark while it was cancelling holds however
@@ -7140,6 +7166,9 @@ pub fn Simulation(comptime M: type) type {
             what: []const u8,
             /// The action submits a form, which refuses it while the form is not valid.
             submits: bool = false,
+            /// The window a report brought to the front: of the windows of the answer, it came
+            /// to the front last.
+            front: ?u64 = null,
         };
 
         /// A message of the session's own in its history, and whether another event came
@@ -7247,6 +7276,7 @@ pub fn Simulation(comptime M: type) type {
                 else
                     unreachable,
                 .start_task => |t| if (comptime has_any_tasks) try w.print("start {t}", .{t.task}) else unreachable,
+                .front => |id| try w.print("front #{d}", .{id}),
                 .post => |p| if (comptime notification_count != 0)
                     try w.print("post for run #{d}: {t}", .{ p.run, std.meta.activeTag(p.notification) })
                 else
@@ -7605,6 +7635,7 @@ pub fn Simulation(comptime M: type) type {
                     .cancel => |id| host.cancel(id),
                     .notify => |n| host.notify(n),
                     .start_task => |t| host.startTask(t.window, t.task),
+                    .front => |id| host.front(id),
                     .post => |p| host.post(p.run, p.notification),
                     .post_task => |p| host.postTask(p.run, p.task),
                     .end_run => |e| host.endRun(e.run, e.@"error"),
@@ -8592,7 +8623,15 @@ pub fn Simulation(comptime M: type) type {
             const reason = try whyRejected(sim.scratch.allocator(), ev);
             const refused = ev == .rejected;
             switch (sent.expect) {
-                .taken => if (reason) |why| return sim.violate("{s}: {s}", .{ sent.says, why }),
+                .taken => {
+                    if (reason) |why| return sim.violate("{s}: {s}", .{ sent.says, why });
+                    if (sent.front) |id| if (ev == .shown) {
+                        const w = ev.shown.window(id) orelse
+                            return sim.violate("{s} left the window it reported closed", .{sent.what});
+                        for (ev.shown.windows) |other| if (other.id != id and other.front >= w.front)
+                            return sim.violate("{s} left #{d} in front of it", .{ sent.what, other.id });
+                    };
+                },
                 .started => if (refused) switch (ev.rejected.reason) {
                     // A task that can't start now doesn't.
                     .busy, .not_available, .already_running => {},
@@ -10349,6 +10388,7 @@ pub fn Simulation(comptime M: type) type {
                         .progress => |*x| n.renamed("calls", &x.id),
                         .cancel => |*x| n.renamed("calls", x),
                         .start_task => |*x| n.window(&x.window),
+                        .front => |*x| n.renamed("windows", x),
                         .post => |*x| n.renamed("runs", &x.run),
                         .post_task => |*x| n.renamed("runs", &x.run),
                         .end_run => |*x| n.renamed("runs", &x.run),

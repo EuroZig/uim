@@ -458,6 +458,7 @@ fn namingNone(history: []const S.HistoryEntry) ?usize {
                 .progress => |x| x.id,
                 .cancel => |x| x,
                 .start_task => |x| x.window,
+                .front => |x| x,
                 .post => |x| x.run,
                 .post_task => |x| x.run,
                 .end_run => |x| x.run,

@@ -2,7 +2,8 @@
 //! the shell running every effect: a start that waits with no window, the windows it restores,
 //! each with a call of its own before its first view, an app's action sent with no window, a
 //! blocking call in one window while another takes actions, a close that waits for its call, the
-//! params of a window as their struct, which window came to the front last, messages to a window
+//! params of a window as their struct, which window came to the front last, a busy window the
+//! shell reports came to the front (`w_front`), messages to a window
 //! that closed and with an old revision, and a quit sent with no window.
 
 const std = @import("std");
@@ -300,6 +301,12 @@ test "the C header reads every window of an event, and a message names its windo
         try expectEqual(null, b_blocking);
         try expect(offers(b, h.W_ACTION_share));
     }
+    // The person brings the busy window forward: it comes to the front, and the event answers
+    // the report, about the window.
+    _ = h.w_front(core, 1);
+    _ = try log.next("Doc#1(a):DocView+ front=4");
+    try expectEqual(@as(c_uint, h.W_MESSAGE_FRONT), log.current.?.*.answers.message);
+    try expectEqual(1, log.current.?.*.answers.id);
     // A close waits for the save of its window, which goes on.
     _ = h.w_send_close(core, 1, a_revision);
     _ = try log.next("Doc#1(a):DocView+ closing");
@@ -316,11 +323,11 @@ test "the C header reads every window of an event, and a message names its windo
 
     // The params of a new window, as their struct; it comes to the front.
     _ = h.w_send_new(core, 0, 0, &h.w_DocRef{ .doc = h.W_Doc_c });
-    _ = try log.next("Doc#4(c):-+ front=4");
+    _ = try log.next("Doc#4(c):-+ front=5");
     const load_c = try log.effect(4);
     try expectEqual(4, load_c.window);
     _ = h.w_resolve_Read(core, load_c.request, load_c.step);
-    _ = try log.next("Doc#4(c):DocView front=4");
+    _ = try log.next("Doc#4(c):DocView front=5");
 
     // The quit, sent with no window.
     _ = h.w_send_quit(core, 0, 0);

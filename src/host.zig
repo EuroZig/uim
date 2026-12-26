@@ -895,6 +895,7 @@ pub fn Host(comptime M: type) type {
                     .cancel => |id| .{ .{ .cancel = id }, .shell },
                     .notify => |n| .{ .{ .notify = std.meta.activeTag(n) }, .shell },
                     .start_task => |s| .{ .{ .start_task = s.task }, .shell },
+                    .front => |id| .{ .{ .front = id }, .shell },
                     .post => |p| .{ .{ .post = p.run }, if (p.by_shell) .shell else .runner },
                     .post_task => |p| .{ .{ .post_task = p.run }, if (p.by_shell) .shell else .runner },
                     .end_run => |e| .{ .{ .end_run = e.run }, .shell },
@@ -921,6 +922,8 @@ pub fn Host(comptime M: type) type {
                 notify: M.Notification,
                 /// `window` is null for a task of the app.
                 start_task: struct { window: ?u64, task: M.Task },
+                /// The window that came to the front.
+                front: u64,
                 /// What a run posted: a runner's, or the shell's.
                 post: struct { run: u64, notification: M.Notification, by_shell: bool },
                 post_task: struct { run: u64, task: M.Task, by_shell: bool },
@@ -1145,6 +1148,12 @@ pub fn Host(comptime M: type) type {
         /// is reported if it can't start now.
         pub fn startTask(host: *Self, window: ?u64, task: M.Task) u64 {
             return host.draft().post(.{ .start_task = .{ .window = window, .task = task } });
+        }
+
+        /// Reports that the window `window` came to the front (`Runtime.front`). Its refusal for a
+        /// window that closed, or once the session ended, reaches the shell as no event.
+        pub fn front(host: *Self, window: u64) u64 {
+            return host.draft().post(.{ .front = window });
         }
 
         /// Posts a notification for the shell's run `run_id` of a source: a
@@ -1383,6 +1392,10 @@ pub fn Host(comptime M: type) type {
                 return d.answerOf(Self.startTask, .{ window, task });
             }
 
+            pub fn front(d: *Driver, window: u64) WaitError!?Event {
+                return d.answerOf(Self.front, .{window});
+            }
+
             pub fn post(d: *Driver, run_id: u64, notification: M.Notification) WaitError!?Event {
                 return d.answerOf(Self.post, .{ run_id, notification });
             }
@@ -1616,6 +1629,7 @@ pub fn Host(comptime M: type) type {
                     host.emit(msg, event);
                 },
                 .start_task => |s| host.emit(msg, rt.startTask(s.window, s.task)),
+                .front => |id| host.emit(msg, rt.front(id)),
                 .post => |p| {
                     if (p.by_shell and host.runs.contains(p.run)) return host.notTheShells(msg);
                     host.emit(msg, rt.post(p.run, p.notification));
@@ -1719,9 +1733,10 @@ pub fn Host(comptime M: type) type {
         }
 
         /// Is `event` one the shell doesn't hear of? A message of a run that
-        /// is off, and a result, a failure or progress of a step its call has
-        /// left, are ordinary races, and a task that can't start now is not
-        /// the shell's business.
+        /// is off, a result, a failure or progress of a step its call has
+        /// left, and a window that came to the front as it closed or after the
+        /// session ended, are ordinary races, and a task that can't start now
+        /// is not the shell's business.
         fn dropped(event: Event) bool {
             const rejected = switch (event) {
                 .rejected => |r| r,
@@ -1734,6 +1749,8 @@ pub fn Host(comptime M: type) type {
                     .not_running, .busy, .not_available, .already_running => true,
                     else => false,
                 },
+                // A window that closed as it came to the front, or one after the session ended.
+                .front => rejected.reason == .stale or rejected.reason == .not_running,
                 else => false,
             };
         }
