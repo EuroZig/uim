@@ -560,7 +560,8 @@ window (`Runtime(M).One`).
     those of a window elsewhere, from a call done at its first step, and none from a call
     whose window closes; a call in no window that goes on in the window it found, `.openWith`,
     opened and going on once its start shows a view, open and going on at once, its slot taken,
-    its start failing or closed first, and explored by the simulator; the
+    its start failing or closed first, and explored by the simulator, and opened at a detached
+    start and going on once that call is done, or nowhere where it fails; the
     calls that stop at a close and a quit: a write, a read and a step that waits for its turn
     in the window that closes, each heard with `stopping`, the effects asked for after marked;
     an action that cancels the calls of an operation (`.cancelOf`), offered while one runs where

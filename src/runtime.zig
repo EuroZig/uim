@@ -4647,11 +4647,13 @@ pub fn Runtime(comptime M: type) type {
             switch (went) {
                 .fail => |e| return rt.onError(w, call.op, e, null, call.action, call.payload, box.context),
                 .done => {
-                    if (call.mode == .detached) return rt.snapshot();
+                    const id: ?u64 = if (w) |of| of.id else null;
+                    // A detached call followed its `then` when it was made; its window, free now,
+                    // goes on where an `.openWith` left it to, as of the start it was.
+                    if (call.mode == .detached) return rt.wentOn(id, try rt.snapshot());
                     const then = box.then_override orelse opDef(call.op).then;
                     if (then == .reopen_with) return rt.reopenWith(w, box, then.reopen_with);
                     if (then == .open_with) return rt.openWith(w, box, then.open_with);
-                    const id: ?u64 = if (w) |of| of.id else null;
                     const event = try rt.resolveTarget(
                         w,
                         then,

@@ -921,8 +921,9 @@ document and many at once.
   Where a call holds the slot of a window that was open, or it is `closing`, it comes to the
   front and the target is not followed, as for an `.openAt`; so too where the start of a window
   that opens ends at an error, or the window closes before its start ended. Unlike an `.openAt`,
-  its kind's `start` may take the slot before a view: the target waits for it. It stands where a
-  `.reopenWith` stands, the `then` of a blocking operation alone, in a window or in none, and
+  its kind's `start` may take the slot before a view: the target waits for it, and a detached
+  start, which shows its view as it is made, holds the target until its call is done. It stands
+  where a `.reopenWith` stands, the `then` of a blocking operation alone, in a window or in none, and
   the targets of one operation's `.reopenWith`s and `.openWith`s name one kind, whose params
   `reopens` gives. The log holds the params as it holds those of a `.reopenWith`.
 - **The start and the app.** The machine's `start` runs in no window. So do the app's actions,
