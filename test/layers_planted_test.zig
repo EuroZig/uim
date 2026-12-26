@@ -1,6 +1,7 @@
 //! What the check of the layers sees where IO hides, planted one thing to a file (docs/architecture.md,
 //! section 5): behind a pointer, in a generic function, in a private declaration, in a constant
-//! whose value is an expression, under a name `@field` computes, in a nested container, behind a
+//! whose value is an expression, under a name `@field` computes, under a quoted name, in
+//! parentheses, in a nested container, behind a
 //! module the check isn't given, and in an instance of a generic type of a module it knows. Each
 //! is refused, by the source or by type; what stays unseen is planted too, and passes.
 
@@ -83,6 +84,20 @@ test "IO a constant names in an expression, in a nested container or under a com
         "core.zig:4: core.zig uses std.Io.Dir, which its layer core may not",
         "core.zig:4: core.zig uses std.Io.File, which its layer core may not",
         "core.zig:4: core.zig uses a name of std that it computes, which may be std.Io, which its layer core may not",
+    });
+}
+
+test "IO under a quoted name, in parentheses or through @field is refused, and a member of an expression is not" {
+    try expectFound(&.{
+        .of("core.zig", .core,
+            \\const std = @import("std");
+            \\fn f() void { _ = std.@"Io"; _ = (std).Thread; _ = @field(@import("std"), "process"); }
+            \\fn g(c: bool) void { _ = (if (c) std else void).Io; }
+        ),
+    }, &.{
+        "core.zig:2: core.zig uses std.Io, which its layer core may not",
+        "core.zig:2: core.zig uses std.Thread, which its layer core may not",
+        "core.zig:2: core.zig uses std.process, which its layer core may not",
     });
 }
 

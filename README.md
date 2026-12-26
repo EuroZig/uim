@@ -291,7 +291,7 @@ The API of each part is described at the top of its file and on its declarations
 - `src/layers.zig`: `layers.Layering(Layer)`, which checks that a project's files keep to their
   layers: from their source, their imports, their IO and what they read of the process, with
   names followed across files, through constants of expressions, of nested containers and of those that name a
-  container, and
+  container, quoted, in parentheses and through `@field`, and
   into each module a layer that refuses anything imports, whose root file a project lists; and
   from the types, what the public declarations of a layer hold, take and return, an instance
   of a generic type of a module it knows by the path of its function

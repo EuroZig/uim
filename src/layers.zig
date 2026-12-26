@@ -27,7 +27,11 @@
 //! nested container is known by its path in the file too (`Outer.Io`), and
 //! through each constant that names the container (`T.Io` with `const T = Outer;`). A
 //! `@field` whose name is computed breaks a rule that refuses a path under the
-//! one it begins at.
+//! one it begins at. A name may be quoted (`std.@"Io"`, `const @"std" = …`), a
+//! chain may stand in parentheses (`(std).Io`), and `@field` may begin at an
+//! import or at another `@field` (`@field(@import("std"), "Io")`). A member of
+//! an expression in parentheses that is no chain of names, as
+//! `(if (c) std else void).Io`, is not seen.
 //!
 //! An import of a `.zon` file is data of the importing file's own layer, and
 //! breaks no rule.
@@ -965,8 +969,62 @@ fn scan(arena: Allocator, from: []const u8, source: [:0]const u8) Allocator.Erro
         if (token.tag == .eof) break;
         try tokens.append(arena, token);
     }
-    const as_written = try pass(arena, from, source, tokens.items, .{ .gather = {} });
-    return pass(arena, from, source, tokens.items, .{ .known = try resolved(arena, from, as_written.aliases) });
+    const ts = try ungrouped(arena, tokens.items);
+    const as_written = try pass(arena, from, source, ts, .{ .gather = {} });
+    return pass(arena, from, source, ts, .{ .known = try resolved(arena, from, as_written.aliases) });
+}
+
+/// `ts` without the parentheses that only group a chain of names, as in `(std).Io` and
+/// `((@import("std").Io)).File`, so that the chain goes on past them. Parentheses after a name,
+/// a call or a keyword that takes them are kept: `g(std).Io` is what `g` returns.
+fn ungrouped(arena: Allocator, tokens: []const Token) Allocator.Error![]const Token {
+    var ts = tokens;
+    // Each round drops the innermost parentheses around a chain, so that `((std)).Io` takes two.
+    while (true) {
+        const dropped = try arena.alloc(bool, ts.len);
+        @memset(dropped, false);
+        var any = false;
+        for (ts, 0..) |t, k| {
+            if (t.tag != .l_paren or (k > 0 and takesParentheses(ts[k - 1].tag))) continue;
+            const end = chainEnd(ts, k + 1) orelse continue;
+            if (end + 1 >= ts.len or ts[end].tag != .r_paren) continue;
+            if (ts[end + 1].tag != .period and ts[end + 1].tag != .r_paren) continue;
+            dropped[k] = true;
+            dropped[end] = true;
+            any = true;
+        }
+        if (!any) return ts;
+        var kept: std.ArrayList(Token) = try .initCapacity(arena, ts.len);
+        for (ts, dropped) |t, d| if (!d) kept.appendAssumeCapacity(t);
+        ts = kept.items;
+    }
+}
+
+/// Whether a `(` after a token of `tag` belongs to it, as a call's or a keyword's does.
+fn takesParentheses(tag: Token.Tag) bool {
+    return switch (tag) {
+        .identifier, .builtin, .r_paren, .r_bracket, .string_literal => true,
+        .keyword_if, .keyword_while, .keyword_for, .keyword_switch, .keyword_fn, .keyword_callconv => true,
+        .keyword_align, .keyword_addrspace, .keyword_linksection, .keyword_asm => true,
+        .keyword_struct, .keyword_union, .keyword_enum, .keyword_opaque => true,
+        else => false,
+    };
+}
+
+/// The index of the first token after the chain of names that begins at `start`, at a name or
+/// at a builtin of one string, as an import, or null if none begins there.
+fn chainEnd(ts: []const Token, start: usize) ?usize {
+    if (start >= ts.len) return null;
+    var j = start;
+    if (ts[j].tag == .identifier) {
+        j += 1;
+    } else if (ts[j].tag == .builtin and j + 3 < ts.len and ts[j + 1].tag == .l_paren and
+        ts[j + 2].tag == .string_literal and ts[j + 3].tag == .r_paren)
+    {
+        j += 4;
+    } else return null;
+    while (j + 1 < ts.len and ts[j].tag == .period and ts[j + 1].tag == .identifier) j += 2;
+    return j;
 }
 
 /// What a pass over a file's tokens is for.
@@ -1063,6 +1121,7 @@ fn pass(
 ) Allocator.Error!Uses {
     var s: Scan = .{
         .arena = arena,
+        .from = from,
         .source = source,
         .ts = ts,
         .line_of = .{ .source = source },
@@ -1072,19 +1131,15 @@ fn pass(
             .known => |known| known,
         },
     };
-    var imports: std.ArrayList(Use) = .empty;
     var foreign: std.ArrayList(usize) = .empty;
-    // The index of the `}` that closes the body of the last `test` declaration the scan met: a
-    // token after its keyword and before this one is inside a test.
-    var test_end: usize = 0;
 
     var i: usize = 0;
     while (i < ts.len) : (i += 1) {
         const t = ts[i];
         s.leave(i);
         switch (t.tag) {
-            .keyword_test => if (i >= test_end) {
-                test_end = testBodyEnd(ts, i) orelse test_end;
+            .keyword_test => if (i >= s.test_end) {
+                s.test_end = testBodyEnd(ts, i) orelse s.test_end;
             },
             .keyword_const => try s.constant(i),
             .l_brace => try s.open(i),
@@ -1093,25 +1148,10 @@ fn pass(
                 const name = s.text(t);
                 if (std.mem.eql(u8, name, "@cImport") or std.mem.eql(u8, name, "@extern")) {
                     try foreign.append(arena, s.line_of.at(t.loc.start));
-                } else if (std.mem.eql(u8, name, "@import") and i + 3 < ts.len and
-                    ts[i + 1].tag == .l_paren and ts[i + 2].tag == .string_literal and ts[i + 3].tag == .r_paren)
-                {
-                    const literal = s.text(ts[i + 2]);
-                    const imported = literal[1 .. literal.len - 1];
-                    // A `.zon` file is data of the file's own layer: no import to check, and
-                    // no path to follow.
-                    if (std.mem.endsWith(u8, imported, ".zon")) continue;
-                    const line = s.line_of.at(t.loc.start);
-                    try imports.append(arena, .{ .text = imported, .line = line, .in_test = i < test_end });
-                    const base = if (std.mem.endsWith(u8, imported, ".zig"))
-                        try fileRoot(arena, try resolve(arena, from, imported))
-                    else
-                        imported;
-                    // `@import("std").Io.Dir`, and `const std = @import("std");`.
-                    const chain = try s.chainAt(i + 4, base);
-                    try s.found(chain.path, i, chain.end > i + 4, line);
+                } else if (try s.import(i)) |chain| {
+                    i = chain.end - 1;
                 } else if (std.mem.eql(u8, name, "@field")) {
-                    i = try s.field(i) - 1;
+                    i = (try s.field(i)).end - 1;
                 }
             },
             .keyword_asm => try foreign.append(arena, s.line_of.at(t.loc.start)),
@@ -1125,7 +1165,7 @@ fn pass(
             .identifier => {
                 // A member's name, and the name a constant declares, which its value names.
                 if (i > 0 and (ts[i - 1].tag == .period or ts[i - 1].tag == .keyword_const)) continue;
-                const name = s.text(t);
+                const name = try s.nameOf(t);
                 if (s.gather) {
                     if (s.values.items.len == 0) continue;
                 } else if (!s.aliases.begins(name)) continue;
@@ -1141,7 +1181,7 @@ fn pass(
         }
     }
     return .{
-        .imports = imports.items,
+        .imports = s.imports.items,
         .paths = s.paths.items,
         .computed = s.computed.items,
         .foreign = foreign.items,
@@ -1152,9 +1192,15 @@ fn pass(
 /// The state of a scan of one file's tokens.
 const Scan = struct {
     arena: Allocator,
+    /// The path of the file.
+    from: []const u8,
     source: [:0]const u8,
     ts: []const Token,
     line_of: LineOf,
+    imports: std.ArrayList(Use) = .empty,
+    /// The index of the `}` that closes the body of the last `test` declaration the scan met: a
+    /// token after its keyword and before this one is inside a test.
+    test_end: usize = 0,
     paths: std.ArrayList(Use) = .empty,
     computed: std.ArrayList(Use) = .empty,
     /// Whether the pass gathers the constants as written, and reads no uses.
@@ -1175,6 +1221,40 @@ const Scan = struct {
 
     fn text(s: *const Scan, t: Token) []const u8 {
         return s.source[t.loc.start..t.loc.end];
+    }
+
+    /// The name the identifier `t` gives: `Io` of `@"Io"` and of `@"\x49o"`. A quoted name that
+    /// is no plain one, such as `@"a b"`, is given as it is written.
+    fn nameOf(s: *const Scan, t: Token) Allocator.Error![]const u8 {
+        const written_name = s.text(t);
+        if (!std.mem.startsWith(u8, written_name, "@\"")) return written_name;
+        const plain = std.zig.string_literal.parseAlloc(s.arena, written_name[1..]) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidLiteral => return written_name,
+        };
+        return if (std.zig.isValidId(plain)) plain else written_name;
+    }
+
+    /// At the builtin at `i`, if it is `@import("…")` of no `.zon` file: records the import, and
+    /// the path it begins with the names after it, as `@import("std").Io.Dir`. A `.zon` file is
+    /// data of the file's own layer: no import to check, and no path to follow.
+    fn import(s: *Scan, i: usize) Allocator.Error!?struct { path: []const u8, end: usize } {
+        const ts = s.ts;
+        if (!std.mem.eql(u8, s.text(ts[i]), "@import") or i + 3 >= ts.len or ts[i + 1].tag != .l_paren or
+            ts[i + 2].tag != .string_literal or ts[i + 3].tag != .r_paren) return null;
+        const literal = s.text(ts[i + 2]);
+        const imported = literal[1 .. literal.len - 1];
+        if (std.mem.endsWith(u8, imported, ".zon")) return null;
+        const line = s.line_of.at(ts[i].loc.start);
+        try s.imports.append(s.arena, .{ .text = imported, .line = line, .in_test = i < s.test_end });
+        const base = if (std.mem.endsWith(u8, imported, ".zig"))
+            try fileRoot(s.arena, try resolve(s.arena, s.from, imported))
+        else
+            imported;
+        // `@import("std").Io.Dir`, and `const std = @import("std");`.
+        const chain = try s.chainAt(i + 4, base);
+        try s.found(chain.path, i, chain.end > i + 4, line);
+        return .{ .path = chain.path, .end = chain.end };
     }
 
     /// Leaves the values of constants that end before the token `i`.
@@ -1219,7 +1299,7 @@ const Scan = struct {
             std.mem.eql(u8, s.text(ts[i + 3]), "type") and ts[i + 4].tag == .equal;
         const start = if (ts[i + 2].tag == .equal) i + 3 else if (typed) i + 5 else return;
         if (start >= ts.len) return;
-        const name = s.text(ts[i + 1]);
+        const name = try s.nameOf(ts[i + 1]);
         const kind = if (ts[start].tag == .keyword_extern or ts[start].tag == .keyword_packed) start + 1 else start;
         if (kind < ts.len) switch (ts[kind].tag) {
             .keyword_struct, .keyword_union, .keyword_enum, .keyword_opaque => {
@@ -1253,33 +1333,58 @@ const Scan = struct {
     }
 
     /// At the `@field` at `i`: `@field(chain, "name")` and the names after it are a path when
-    /// the chain begins at a constant, and a chain whose member's name is computed, not a
-    /// string, is one of `computed`. The index of the first token after what it read.
-    fn field(s: *Scan, i: usize) Allocator.Error!usize {
+    /// the chain begins at a constant, at an import or at another such `@field`, and a chain
+    /// whose member's name is computed, not a string, is one of `computed`. The index of the
+    /// first token after what it read, and the paths it found.
+    fn field(s: *Scan, i: usize) Allocator.Error!Field {
         const ts = s.ts;
-        if (i + 2 >= ts.len or ts[i + 1].tag != .l_paren or ts[i + 2].tag != .identifier) return i + 1;
-        const first = s.text(ts[i + 2]);
-        if (!s.gather and !s.aliases.begins(first)) return i + 1;
-        const base = try s.chainAt(i + 3, first);
-        const hit = try s.targets(base.path) orelse return i + 1;
-        const j = base.end;
-        if (j >= ts.len or ts[j].tag != .comma) return i + 1;
+        const none: Field = .{ .end = i + 1, .paths = &.{} };
+        if (i + 2 >= ts.len or ts[i + 1].tag != .l_paren) return none;
         const line = s.line_of.at(ts[i].loc.start);
+        // The paths the first argument names, the index of the first token after it, and where
+        // to go on where no `, "name")` follows: an import or an inner `@field` is recorded
+        // whatever follows it, and a chain that begins at a name is read again as one.
+        const bases: []const []const u8, const j: usize, const otherwise: Field = switch (ts[i + 2].tag) {
+            .identifier => base: {
+                const first = try s.nameOf(ts[i + 2]);
+                if (!s.gather and !s.aliases.begins(first)) return none;
+                const chain = try s.chainAt(i + 3, first);
+                const hit = try s.targets(chain.path) orelse return none;
+                const paths = try s.arena.alloc([]const u8, hit.paths.len);
+                for (paths, hit.paths) |*p, target| p.* = try std.mem.concat(s.arena, u8, &.{ target, hit.rest });
+                break :base .{ paths, chain.end, none };
+            },
+            .builtin => if (try s.import(i + 2)) |chain| base: {
+                const paths = try s.arena.alloc([]const u8, 1);
+                paths[0] = chain.path;
+                break :base .{ paths, chain.end, .{ .end = chain.end, .paths = &.{} } };
+            } else if (std.mem.eql(u8, s.text(ts[i + 2]), "@field")) base: {
+                const inner = try s.field(i + 2);
+                break :base .{ inner.paths, inner.end, .{ .end = inner.end, .paths = &.{} } };
+            } else return none,
+            else => return none,
+        };
+        if (j >= ts.len or ts[j].tag != .comma) return otherwise;
         const named = j + 2 < ts.len and ts[j + 1].tag == .string_literal and ts[j + 2].tag == .r_paren;
-        var end = j + 1;
-        for (try s.arena.dupe([]const u8, hit.paths)) |target| {
-            const at = try std.mem.concat(s.arena, u8, &.{ target, hit.rest });
-            if (!named) {
-                try s.computed.append(s.arena, .{ .text = at, .line = line });
-                continue;
-            }
-            const literal = s.text(ts[j + 1]);
-            const member = try std.mem.concat(s.arena, u8, &.{ at, ".", literal[1 .. literal.len - 1] });
+        if (!named) {
+            for (bases) |at| try s.computed.append(s.arena, .{ .text = at, .line = line });
+            return .{ .end = j + 1, .paths = &.{} };
+        }
+        const literal = s.text(ts[j + 1]);
+        const member_name = std.zig.string_literal.parseAlloc(s.arena, literal) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidLiteral => literal[1 .. literal.len - 1],
+        };
+        var paths: std.ArrayList([]const u8) = .empty;
+        var end = j + 3;
+        for (bases) |at| {
+            const member = try std.mem.concat(s.arena, u8, &.{ at, ".", member_name });
             const after = try s.chainAt(j + 3, member);
             try s.found(after.path, i, true, line);
+            try paths.append(s.arena, after.path);
             end = after.end;
         }
-        return end;
+        return .{ .end = end, .paths = paths.items };
     }
 
     /// The paths a chain goes on from: in a pass that gathers, the chain as it is written, and
@@ -1298,11 +1403,14 @@ const Scan = struct {
         var path = base;
         var j = start;
         while (j + 1 < ts.len and ts[j].tag == .period and ts[j + 1].tag == .identifier) : (j += 2) {
-            path = try std.mem.concat(s.arena, u8, &.{ path, ".", s.text(ts[j + 1]) });
+            path = try std.mem.concat(s.arena, u8, &.{ path, ".", try s.nameOf(ts[j + 1]) });
         }
         return .{ .path = path, .end = j };
     }
 };
+
+/// What `Scan.field` read: the index of the first token after it, and the paths it found.
+const Field = struct { end: usize, paths: []const []const u8 };
 
 /// Whether the `{` at `i` opens the body of a container: `struct {`, `enum(u8) {`, `union(enum) {`.
 fn opensContainer(ts: []const Token, i: usize) bool {

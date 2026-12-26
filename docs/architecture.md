@@ -454,7 +454,9 @@ window (`Runtime(M).One`).
     round, and one of a block from where it is declared on; and whether its value is a chain of
     names, an expression, where it names
     every path the expression names (`if (c) std.Io else void`), or a constant of a nested
-    container, which other files reach by its path (`e.Outer.Io`). A `@field` whose name is
+    container, which other files reach by its path (`e.Outer.Io`). A name may be quoted
+    (`std.@"Io"`), a chain may stand in parentheses (`(std).Io`), and a `@field` may begin at
+    an import or at another `@field` (`@field(@import("std"), "Io")`). A `@field` whose name is
     computed fails where its layer refuses a path under what it begins at (`@field(std, name)`
     in a layer that does no IO). An import of a module fails in a layer that refuses anything
     where the check isn't given the module's root file, as `File.ofModule` or the root of a
@@ -470,7 +472,8 @@ window (`Runtime(M).One`).
     back to; a value of a refused type that comes in through an `anytype` and is used without a
     name, until a project checks the instance by type; and a private declaration whose type
     no public declaration reaches and no name in the source gives, as Zig shows a namespace's
-    public declarations alone. `test/layers_planted_test.zig` plants each
+    public declarations alone; and a member of an expression in parentheses that is no chain of
+    names, as `(if (c) std else void).Io`. `test/layers_planted_test.zig` plants each
   - Uses: `uim.layers.Layering(Layer)` on every file of the library or the project, with its
     source from `@embedFile`, or from `readFolder` for a folder whose files are all of one
     layer, read when the test runs; the build copies `src/` beside the test and gives it the

@@ -163,12 +163,14 @@ test "an import of a `.zon` file is data of the file's own layer" {
     try std.testing.expectEqual(0, found.len);
 }
 
+/// The rules, with a module `lib` that the layer `machine` may import.
+const with_lib = with_lib: {
+    var r = rules;
+    r.machine.modules = &.{"lib"};
+    break :with_lib r;
+};
+
 test "a constant that names a container of its file leads to that container's declarations" {
-    const with_lib = comptime with_lib: {
-        var r = rules;
-        r.machine.modules = &.{"lib"};
-        break :with_lib r;
-    };
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const found = try check.violations(arena.allocator(), &.{
@@ -212,6 +214,60 @@ test "a constant that names a container of its file leads to that container's de
     if (got.items.len != expected.len) for (got.items) |g| std.debug.print("{s}\n", .{g});
     try std.testing.expectEqual(expected.len, got.items.len);
     for (expected, got.items) |e, g| try std.testing.expectEqualStrings(e, g);
+}
+
+fn expectFound(given: []const check.File, with: anytype, expected: []const []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const found = try check.violations(arena.allocator(), given, with);
+    var got: std.ArrayList([]const u8) = .empty;
+    for (found) |v| try got.append(arena.allocator(), try std.fmt.allocPrint(arena.allocator(), "{f}", .{v}));
+    if (got.items.len != expected.len) for (got.items) |g| std.debug.print("{s}\n", .{g});
+    try std.testing.expectEqual(expected.len, got.items.len);
+    for (expected, got.items) |e, g| try std.testing.expectEqualStrings(e, g);
+}
+
+test "a path written with a quoted name, in parentheses or through @field is the plain path" {
+    try expectFound(&.{
+        .of("forms.zig", .machine,
+            \\const std = @import("std");
+            \\const @"st" = @import("std");
+            \\fn f() void {
+            \\    _ = std.@"Io";
+            \\    _ = (std).Io.Dir;
+            \\    _ = ((@import("std").Io)).File;
+            \\    _ = @field(@import("std"), "Io");
+            \\    _ = @field(@field(std, "Thread"), "Mutex");
+            \\    _ = @"st".process; _ = st.process.Child;
+            \\    _ = std.@"\x49o".Dir;
+            \\    _ = g(std).Io; _ = (std).mem;
+            \\}
+            \\fn g(s: type) type { return s; }
+        ),
+        .of("via.zig", .machine,
+            \\const lib = @import("lib");
+            \\const Made = @field(@import("lib"), "Io");
+            \\fn h() void { _ = (lib).Dir; _ = Made.File; _ = @"lib".Io.Clock; }
+        ),
+        .ofModule("lib", "lib/root.zig", .crash,
+            \\pub const Io = @field(@import("std"), "Io");
+            \\pub const Dir = (@import("std").Io).Dir;
+        ),
+    }, with_lib, &.{
+        "forms.zig:4: forms.zig uses std.Io, which its layer machine may not",
+        "forms.zig:5: forms.zig uses std.Io.Dir, which its layer machine may not",
+        "forms.zig:6: forms.zig uses std.Io.File, which its layer machine may not",
+        "forms.zig:7: forms.zig uses std.Io, which its layer machine may not",
+        "forms.zig:8: forms.zig uses std.Thread, which its layer machine may not",
+        "forms.zig:8: forms.zig uses std.Thread.Mutex, which its layer machine may not",
+        "forms.zig:9: forms.zig uses std.process, which its layer machine may not",
+        "forms.zig:9: forms.zig uses std.process.Child, which its layer machine may not",
+        "forms.zig:10: forms.zig uses std.Io.Dir, which its layer machine may not",
+        "via.zig:2: via.zig uses std.Io, which its layer machine may not",
+        "via.zig:3: via.zig uses std.Io.Dir, which its layer machine may not",
+        "via.zig:3: via.zig uses std.Io.File, which its layer machine may not",
+        "via.zig:3: via.zig uses std.Io.Clock, which its layer machine may not",
+    });
 }
 
 /// A namespace of a project that holds a type of the library's simulator.
