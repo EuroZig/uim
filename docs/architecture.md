@@ -451,9 +451,11 @@ window (`Runtime(M).One`).
     file's own layer, and breaks no rule.
     A constant among the declarations of a container is followed above and below where it
     stands, as they have no order, through constants that name each other in a cycle once
-    round, and one of a block from where it is declared on; and whether its value is a chain of
-    names, an expression, where it names
-    every path the expression names (`if (c) std.Io else void`), or a constant of a nested
+    round, and one of a block from where it is declared on; each within the container or the
+    block that declares it, so that two of one name in different containers keep their own
+    paths; and whether its value is a chain of names, an expression, where it names
+    every path the expression names (`if (c) std.Io else void`) and leads into each container
+    it names (`if (c) A else B`), or a constant of a nested
     container, which other files reach by its path (`e.Outer.Io`). A name may be quoted
     (`std.@"Io"`), a chain may stand in parentheses (`(std).Io`), and a `@field` may begin at
     an import or at another `@field` (`@field(@import("std"), "Io")`). A `@field` whose name is
@@ -472,8 +474,10 @@ window (`Runtime(M).One`).
     back to; a value of a refused type that comes in through an `anytype` and is used without a
     name, until a project checks the instance by type; and a private declaration whose type
     no public declaration reaches and no name in the source gives, as Zig shows a namespace's
-    public declarations alone; and a member of an expression in parentheses that is no chain of
-    names, as `(if (c) std else void).Io`. `test/layers_planted_test.zig` plants each
+    public declarations alone; a member of an expression in parentheses that is no chain of
+    names, as `(if (c) std else void).Io`; and a path that goes round a cycle of constants more
+    than once, as `std.Io.x.p.x` of `const a = b.x; const b = if (c) a.p else std.Io;`, whose
+    paths once round are checked. `test/layers_planted_test.zig` plants each
   - Uses: `uim.layers.Layering(Layer)` on every file of the library or the project, with its
     source from `@embedFile`, or from `readFolder` for a folder whose files are all of one
     layer, read when the test runs; the build copies `src/` beside the test and gives it the

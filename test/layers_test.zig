@@ -270,6 +270,39 @@ test "a path written with a quoted name, in parentheses or through @field is the
     });
 }
 
+test "a constant is known within the container that declares it, and one of a block within the block" {
+    try expectFound(&.{
+        .of("scoped.zig", .machine,
+            \\const std = @import("std");
+            \\const builtin = @import("builtin");
+            \\const Count = u8;
+            \\fn Made() type { return struct { const Count = std.Io.Clock; }; }
+            \\fn g(c: Count) void { _ = c; }
+            \\const A = struct { const Io = std.Io; fn f() void { _ = Io.File; } };
+            \\const B = struct { const Io = u8; fn f() void { _ = Io.File; } };
+            \\fn h() void { const x = std.Thread; _ = x.Mutex; }
+            \\fn k() void { const x = u8; _ = x.Mutex; }
+            \\const pick = if (builtin.is_test) B else A;
+            \\const mixed = if (builtin.is_test) B else std.process;
+            \\fn m() void { _ = pick.Io.Dir; _ = mixed.Child; }
+        ),
+        .of("other.zig", .machine,
+            \\const scoped = @import("scoped.zig");
+            \\fn n() void { _ = scoped.Io; _ = scoped.x; _ = scoped.B.Io; _ = scoped.A.Io.Dir; }
+        ),
+    }, rules, &.{
+        "scoped.zig:4: scoped.zig uses std.Io.Clock, which its layer machine may not",
+        "scoped.zig:6: scoped.zig uses std.Io, which its layer machine may not",
+        "scoped.zig:6: scoped.zig uses std.Io.File, which its layer machine may not",
+        "scoped.zig:8: scoped.zig uses std.Thread, which its layer machine may not",
+        "scoped.zig:8: scoped.zig uses std.Thread.Mutex, which its layer machine may not",
+        "scoped.zig:11: scoped.zig uses std.process, which its layer machine may not",
+        "scoped.zig:12: scoped.zig uses std.Io.Dir, which its layer machine may not",
+        "scoped.zig:12: scoped.zig uses std.process.Child, which its layer machine may not",
+        "other.zig:2: other.zig uses std.Io.Dir, which its layer machine may not",
+    });
+}
+
 /// A namespace of a project that holds a type of the library's simulator.
 const HoldsSimulator = struct {
     pub const Settings = struct { sim: uim.sim.Options };

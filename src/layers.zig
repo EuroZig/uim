@@ -19,13 +19,15 @@
 //! `std.Io.Dir`, or at a constant that names one (`const Io = std.Io;` makes
 //! `Io.Dir` the same path, and so do `const Io: type = std.Io;` and
 //! `@field(std, "Io")`): a constant among a container's declarations above or
-//! below the use, and one of a block above it. A chain that begins at a listed file, or at a module
+//! below the use, and one of a block above it, each within the container or the
+//! block that declares it. A chain that begins at a listed file, or at a module
 //! whose root file is listed (`File.ofModule`), goes on through the constants
 //! of that file: `b.Dir` is `std.Io.Dir` when `b.zig` has
 //! `pub const Dir = std.Io.Dir;`. A rule names a path and everything under it.
 //! A constant whose value is an expression names every path in it, and one of a
 //! nested container is known by its path in the file too (`Outer.Io`), and
-//! through each constant that names the container (`T.Io` with `const T = Outer;`). A
+//! through each constant that names the container (`T.Io` with `const T = Outer;`,
+//! and with `const T = if (c) Outer else Other;` through both). A
 //! `@field` whose name is computed breaks a rule that refuses a path under the
 //! one it begins at. A name may be quoted (`std.@"Io"`, `const @"std" = …`), a
 //! chain may stand in parentheses (`(std).Io`), and `@field` may begin at an
@@ -655,10 +657,9 @@ pub fn Layering(comptime Layer: type) type {
                         if (std.mem.eql(u8, f.path, at.file)) break k;
                     } else continue;
                     if (at.rest.len == 0) continue;
-                    const hit = try scans[index].aliases.at(arena, at.rest) orelse continue;
-                    for (hit.paths) |target| {
+                    for (try scans[index].aliases.at(arena, "", at.rest)) |hit| for (hit.paths) |target| {
                         try todo.append(arena, try std.mem.concat(arena, u8, &.{ target, hit.rest }));
-                    }
+                    };
                 } else {
                     try named.append(arena, path);
                     const end = std.mem.indexOfScalar(u8, path, '.') orelse path.len;
@@ -854,40 +855,71 @@ const Uses = struct {
     aliases: Aliases,
 };
 
-/// The constants of a file that name a module, a file, or a path from one, by their name: a
-/// constant of a nested container by its path in the file besides (`S.Io`), and a constant whose
-/// value is an expression, such as `if (c) std.Io else void`, by every path the expression names.
+/// The constants of a file that name a module, a file, or a path from one, each by its path in
+/// the file: `Io` at the top, `S.Io` in the container `S`, and in a container no constant
+/// names or a block, under a name of its own that no path of Zig holds (`#40.Io`). A constant
+/// whose value is an expression, such as `if (c) std.Io else void`, names every path the
+/// expression names.
 const Aliases = struct {
     by_name: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
-    /// The first name of each path of a nested container's constant, such as `S` of `S.Io`.
-    heads: std.StringHashMapUnmanaged(void) = .empty,
-    /// The path in the file of each container a constant opens, such as `S` and `S.T`, which
-    /// the pass that gathers the constants as written knows.
+    /// The path in the file of each container, such as `S` and `S.T`, which the pass that
+    /// gathers the constants as written knows.
     containers: std.StringHashMapUnmanaged(void) = .empty,
-    /// The path in the file of the container that each constant whose value names one names:
-    /// `S` of `const T = S;`. A constant whose value names more than one container names the
-    /// first the resolution meets.
-    renames: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The paths in the file of the containers that each constant whose value names one names:
+    /// `S` of `const T = S;`, and `A` and `B` of `const T = if (c) A else B;`.
+    renames: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    /// The last name of each path above, so that a name no constant has is passed over at once.
+    names: std.StringHashMapUnmanaged(void) = .empty,
 
-    fn add(a: *Aliases, arena: Allocator, name: []const u8, path: []const u8) Allocator.Error!void {
-        const entry = try a.by_name.getOrPut(arena, name);
+    fn add(a: *Aliases, arena: Allocator, key: []const u8, path: []const u8) Allocator.Error!void {
+        const entry = try a.by_name.getOrPut(arena, key);
         if (!entry.found_existing) entry.value_ptr.* = .empty;
         try appendNew(arena, entry.value_ptr, path);
-        try a.head(arena, name);
+        try a.declare(arena, key);
     }
 
-    fn rename(a: *Aliases, arena: Allocator, name: []const u8, container: []const u8) Allocator.Error!void {
-        try a.renames.put(arena, name, container);
-        try a.head(arena, name);
+    fn contain(a: *Aliases, arena: Allocator, path: []const u8) Allocator.Error!void {
+        try a.containers.put(arena, path, {});
+        try a.declare(arena, path);
     }
 
-    fn head(a: *Aliases, arena: Allocator, name: []const u8) Allocator.Error!void {
-        if (std.mem.indexOfScalar(u8, name, '.')) |dot| try a.heads.put(arena, name[0..dot], {});
+    /// Whether `container` is a new one of those the constant `key` names.
+    fn rename(a: *Aliases, arena: Allocator, key: []const u8, container: []const u8) Allocator.Error!bool {
+        const entry = try a.renames.getOrPut(arena, key);
+        if (!entry.found_existing) entry.value_ptr.* = .empty;
+        const before = entry.value_ptr.items.len;
+        try appendNew(arena, entry.value_ptr, container);
+        try a.declare(arena, key);
+        return entry.value_ptr.items.len > before;
     }
 
-    /// Whether a chain that begins at `name` may begin at a constant.
-    fn begins(a: *const Aliases, name: []const u8) bool {
-        return a.by_name.contains(name) or a.renames.contains(name) or a.heads.contains(name);
+    fn declare(a: *Aliases, arena: Allocator, path: []const u8) Allocator.Error!void {
+        const dot = std.mem.lastIndexOfScalar(u8, path, '.');
+        try a.names.put(arena, if (dot) |d| path[d + 1 ..] else path, {});
+    }
+
+    fn declared(a: *const Aliases, path: []const u8) bool {
+        return a.by_name.contains(path) or a.renames.contains(path) or a.containers.contains(path);
+    }
+
+    /// `chain`, written in the scope at the path `scope`, by its path in the file: its first name
+    /// looked up from the innermost scope out, as Zig lets no name of a scope hide one of a scope
+    /// around it; or null where it begins at no constant or container.
+    fn scoped(a: *const Aliases, arena: Allocator, scope: []const u8, chain: []const u8) Allocator.Error!?[]const u8 {
+        const first = chain[0 .. std.mem.indexOfScalar(u8, chain, '.') orelse chain.len];
+        if (!a.names.contains(first)) return null;
+        var outer = scope;
+        while (true) {
+            if (outer.len == 0) return if (a.declared(first)) chain else null;
+            const candidate = try std.mem.concat(arena, u8, &.{ outer, ".", chain });
+            if (a.declared(candidate[0 .. outer.len + 1 + first.len])) return candidate;
+            outer = outer[0 .. std.mem.lastIndexOfScalar(u8, outer, '.') orelse 0];
+        }
+    }
+
+    /// Whether a chain that begins at `name`, in the scope at `scope`, may begin at a constant.
+    fn begins(a: *const Aliases, arena: Allocator, scope: []const u8, name: []const u8) Allocator.Error!bool {
+        return try a.scoped(arena, scope, name) != null;
     }
 
     /// Finds the constants as written whose values name a container of the file, through other
@@ -896,56 +928,62 @@ const Aliases = struct {
         var more = a.containers.count() > 0;
         while (more) {
             more = false;
-            var names = a.by_name.iterator();
-            while (names.next()) |e| {
-                if (a.renames.contains(e.key_ptr.*)) continue;
-                for (e.value_ptr.items) |path| {
-                    if (!std.mem.startsWith(u8, path, written)) continue;
-                    const container = try a.throughContainers(arena, path[written.len..]);
-                    if (!a.containers.contains(container)) continue;
-                    try a.rename(arena, e.key_ptr.*, container);
-                    more = true;
-                    break;
+            var keys = a.by_name.iterator();
+            while (keys.next()) |e| for (e.value_ptr.items) |path| {
+                const as_written = writtenIn(path) orelse continue;
+                const in_file = try a.scoped(arena, as_written.scope, as_written.chain) orelse continue;
+                for (try a.throughContainers(arena, in_file)) |through| {
+                    if (a.containers.contains(through) and try a.rename(arena, e.key_ptr.*, through)) more = true;
                 }
-            }
+            };
         }
     }
 
-    /// `chain` with the longest name it begins with that names a container replaced by the
-    /// container's path in the file, again until it begins with none or `max_container_steps`
-    /// were made, so that constants that name containers in a cycle end.
-    fn throughContainers(a: *const Aliases, arena: Allocator, chain: []const u8) Allocator.Error![]const u8 {
-        if (a.renames.count() == 0) return chain;
-        var through = chain;
+    /// `chain`, and each chain it is through the containers its names name: a name it begins
+    /// with that names a container replaced by the container's path in the file, again until it
+    /// begins with none or `max_container_steps` were made, so that constants that name
+    /// containers in a cycle end.
+    fn throughContainers(a: *const Aliases, arena: Allocator, chain: []const u8) Allocator.Error![]const []const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        try out.append(arena, chain);
         var steps: usize = 0;
-        next: while (steps < max_container_steps) : (steps += 1) {
+        var next: usize = 0;
+        while (next < out.items.len) : (next += 1) {
+            const through = out.items[next];
             var len = through.len;
             while (true) {
-                if (a.renames.get(through[0..len])) |container| {
-                    through = try std.mem.concat(arena, u8, &.{ container, through[len..] });
-                    continue :next;
-                }
-                len = std.mem.lastIndexOfScalar(u8, through[0..len], '.') orelse break :next;
+                if (a.renames.get(through[0..len])) |containers| for (containers.items) |container| {
+                    if (steps == max_container_steps) return out.items;
+                    steps += 1;
+                    try appendNew(arena, &out, try std.mem.concat(arena, u8, &.{ container, through[len..] }));
+                };
+                len = std.mem.lastIndexOfScalar(u8, through[0..len], '.') orelse break;
             }
         }
-        return through;
+        return out.items;
     }
 
-    /// The paths of the longest name that `chain`, through the containers it names, begins with
-    /// and that is a constant; or null.
-    fn at(a: *const Aliases, arena: Allocator, chain: []const u8) Allocator.Error!?Hit {
-        const through = try a.throughContainers(arena, chain);
-        var len = through.len;
-        while (true) {
-            if (a.by_name.get(through[0..len])) |paths| {
-                return .{ .paths = paths.items, .name = through[0..len], .rest = through[len..] };
+    /// For each chain that `chain`, written in the scope at `scope`, is through the containers it
+    /// names, the paths of the longest name it begins with that is a constant.
+    fn at(a: *const Aliases, arena: Allocator, scope: []const u8, chain: []const u8) Allocator.Error![]const Hit {
+        const in_file = try a.scoped(arena, scope, chain) orelse return &.{};
+        var hits: std.ArrayList(Hit) = .empty;
+        for (try a.throughContainers(arena, in_file)) |through| {
+            var len = through.len;
+            while (true) {
+                if (a.by_name.get(through[0..len])) |paths| {
+                    try hits.append(arena, .{ .paths = paths.items, .name = through[0..len], .rest = through[len..] });
+                    break;
+                }
+                len = std.mem.lastIndexOfScalar(u8, through[0..len], '.') orelse break;
             }
-            len = std.mem.lastIndexOfScalar(u8, through[0..len], '.') orelse return null;
         }
+        return hits.items;
     }
 };
 
-/// The constants that name containers a chain goes through at most.
+/// The rewrites of a chain through the constants that name containers that a lookup makes at
+/// most.
 const max_container_steps = 64;
 
 /// The paths a chain goes on from: those of the constant `name` it begins with, followed by
@@ -953,8 +991,8 @@ const max_container_steps = 64;
 const Hit = struct { paths: []const []const u8, name: []const u8, rest: []const u8 };
 
 /// The value of a constant the scan is in: the tokens from `start` to the `;` at `end`, and the
-/// names the constant is known by.
-const Value = struct { names: [2]?[]const u8, start: usize, end: usize };
+/// constant's path in the file.
+const Value = struct { key: []const u8, start: usize, end: usize };
 
 /// What the file at `from` uses of its source. The declarations of a container have no order,
 /// so a use may stand above the constant it begins at: a first pass over the tokens gathers what
@@ -1031,15 +1069,29 @@ fn chainEnd(ts: []const Token, start: usize) ?usize {
 const Pass = union(enum) {
     /// To gather what the value of each constant among a container's declarations names as it
     /// is written: each chain of names that begins at a name, which may be a constant, as
-    /// `written` and the chain, and each path that begins at an import.
+    /// `writtenAt` gives it, and each path that begins at an import.
     gather,
     /// To read the uses, with the constants among the containers' declarations resolved.
     known: Aliases,
 };
 
-/// The mark of a chain as it is written, which begins at a name that may be a constant. A path
-/// begins at a module or an import, and no name of Zig holds the mark.
+/// The mark of a chain as it is written, which begins at a name that may be a constant, and the
+/// one between the scope it is written in and the chain. A path begins at a module or an
+/// import, and no name of Zig holds either mark.
 const written = "$";
+const written_in = "\n";
+
+/// `chain` as it is written in the scope at the path `scope`.
+fn writtenAt(arena: Allocator, scope: []const u8, chain: []const u8) Allocator.Error![]const u8 {
+    return std.mem.concat(arena, u8, &.{ written, scope, written_in, chain });
+}
+
+/// The scope and the chain of a path as it is written, or null for a path.
+fn writtenIn(path: []const u8) ?struct { scope: []const u8, chain: []const u8 } {
+    if (!std.mem.startsWith(u8, path, written)) return null;
+    const mark = std.mem.indexOfPos(u8, path, written.len, written_in) orelse return null;
+    return .{ .scope = path[written.len..mark], .chain = path[mark + written_in.len ..] };
+}
 
 /// The constants of `raw`, whose chains as written are resolved through the constants they begin
 /// at. A chain that begins at no constant names nothing, and one that comes back to a constant
@@ -1050,8 +1102,12 @@ fn resolved(arena: Allocator, from: []const u8, as_written: Aliases) Allocator.E
     try raw.renameContainers(arena);
     var r: Resolution = .{ .arena = arena, .raw = &raw, .from = from };
     var out: Aliases = .{};
+    var containers = raw.containers.keyIterator();
+    while (containers.next()) |path| try out.contain(arena, path.*);
     var renamed = raw.renames.iterator();
-    while (renamed.next()) |e| try out.rename(arena, e.key_ptr.*, e.value_ptr.*);
+    while (renamed.next()) |e| for (e.value_ptr.items) |container| {
+        _ = try out.rename(arena, e.key_ptr.*, container);
+    };
     var names = raw.by_name.keyIterator();
     while (names.next()) |name| {
         for ((try r.of(name.*)).paths) |path| try out.add(arena, name.*, path);
@@ -1089,16 +1145,16 @@ const Resolution = struct {
         var paths: std.ArrayList([]const u8) = .empty;
         var whole = true;
         for (r.raw.by_name.get(name).?.items) |path| {
-            if (!std.mem.startsWith(u8, path, written)) {
+            const as_written = writtenIn(path) orelse {
                 try appendNew(r.arena, &paths, path);
                 continue;
-            }
-            const chain = path[written.len..];
-            const hit = try r.raw.at(r.arena, chain) orelse continue;
-            const of_hit = try r.of(hit.name);
-            whole = whole and of_hit.whole;
-            for (of_hit.paths) |p| {
-                try appendNew(r.arena, &paths, try std.mem.concat(r.arena, u8, &.{ p, hit.rest }));
+            };
+            for (try r.raw.at(r.arena, as_written.scope, as_written.chain)) |hit| {
+                const of_hit = try r.of(hit.name);
+                whole = whole and of_hit.whole;
+                for (of_hit.paths) |p| {
+                    try appendNew(r.arena, &paths, try std.mem.concat(r.arena, u8, &.{ p, hit.rest }));
+                }
             }
         }
         if (whole) try r.done.put(r.arena, name, paths.items);
@@ -1168,13 +1224,11 @@ fn pass(
                 const name = try s.nameOf(t);
                 if (s.gather) {
                     if (s.values.items.len == 0) continue;
-                } else if (!s.aliases.begins(name)) continue;
+                } else if (!try s.aliases.begins(arena, s.scope(), name)) continue;
                 const chain = try s.chainAt(i + 1, name);
-                const hit = try s.targets(chain.path) orelse continue;
+                const targets = try s.targets(chain.path) orelse continue;
                 const line = s.line_of.at(t.loc.start);
-                for (try arena.dupe([]const u8, hit.paths)) |target| {
-                    try s.found(try std.mem.concat(arena, u8, &.{ target, hit.rest }), i, true, line);
-                }
+                for (targets) |target| try s.found(target, i, true, line);
                 i = chain.end - 1;
             },
             else => {},
@@ -1209,15 +1263,13 @@ const Scan = struct {
     aliases: Aliases = .{},
     /// The values of the constants the scan is in, the innermost last.
     values: std.ArrayList(Value) = .empty,
-    /// The containers that constants name and whose bodies the scan is in, the innermost last,
-    /// each with the depth of braces of its body.
-    containers: std.ArrayList(struct { name: []const u8, depth: usize }) = .empty,
+    /// The scopes of the `{` the scan is in, the innermost last: the path in the file of each,
+    /// and whether it opens the body of a container or a block. A container a constant names has
+    /// the constant's name, and one no constant names and a block are named by the index of
+    /// their `{` (`#40`).
+    scopes: std.ArrayList(struct { path: []const u8, body: bool }) = .empty,
     /// The name of the container whose body the next `{` opens.
     opening: ?[]const u8 = null,
-    depth: usize = 0,
-    /// Whether each `{` the scan is in opens the body of a container, the innermost last: the
-    /// others open a block.
-    bodies: std.ArrayList(bool) = .empty,
 
     fn text(s: *const Scan, t: Token) []const u8 {
         return s.source[t.loc.start..t.loc.end];
@@ -1267,31 +1319,31 @@ const Scan = struct {
 
     /// At the `{` at `i`.
     fn open(s: *Scan, i: usize) Allocator.Error!void {
-        s.depth += 1;
-        if (s.opening) |name| {
-            if (s.gather) try s.aliases.containers.put(s.arena, try s.inFile(name), {});
-            try s.containers.append(s.arena, .{ .name = name, .depth = s.depth });
-        }
+        const body = opensContainer(s.ts, i);
+        const name = s.opening orelse try std.fmt.allocPrint(s.arena, "#{d}", .{i});
         s.opening = null;
-        try s.bodies.append(s.arena, opensContainer(s.ts, i));
+        const path = try s.inFile(name);
+        if (s.gather and body) try s.aliases.contain(s.arena, path);
+        try s.scopes.append(s.arena, .{ .path = path, .body = body });
     }
 
     fn close(s: *Scan) void {
-        if (s.containers.getLastOrNull()) |c| if (c.depth == s.depth) {
-            _ = s.containers.pop();
-        };
-        s.depth -|= 1;
-        _ = s.bodies.pop();
+        _ = s.scopes.pop();
+    }
+
+    /// The path in the file of the scope the scan is in, empty at the top.
+    fn scope(s: *const Scan) []const u8 {
+        return if (s.scopes.getLastOrNull()) |last| last.path else "";
     }
 
     /// Whether the scan is among the declarations of a container, which have no order, and not in
     /// a block, where a constant is declared above its uses.
     fn amongDeclarations(s: *const Scan) bool {
-        return s.bodies.getLastOrNull() orelse true;
+        return if (s.scopes.getLastOrNull()) |last| last.body else true;
     }
 
     /// At the `const` at `i`, of `const name =` or `const name: type =`: a container its value
-    /// opens, or where its value is and the names it is known by, its path in the file among them.
+    /// opens, or where its value is and the constant's path in the file.
     fn constant(s: *Scan, i: usize) Allocator.Error!void {
         const ts = s.ts;
         if (i + 2 >= ts.len or ts[i + 1].tag != .identifier) return;
@@ -1311,25 +1363,20 @@ const Scan = struct {
         // A constant of a block is known from where it is declared on, which the pass that
         // reads the uses sees.
         if (s.gather and !s.amongDeclarations()) return;
-        const in_file: ?[]const u8 = if (s.containers.items.len == 0) null else try s.inFile(name);
-        try s.values.append(s.arena, .{ .names = .{ name, in_file }, .start = start, .end = valueEnd(ts, start) });
+        try s.values.append(s.arena, .{ .key = try s.inFile(name), .start = start, .end = valueEnd(ts, start) });
     }
 
-    /// The path in the file of `name` declared in the containers the scan is in.
+    /// The path in the file of `name` declared in the scope the scan is in.
     fn inFile(s: *const Scan, name: []const u8) Allocator.Error![]const u8 {
-        var parts: std.ArrayList([]const u8) = .empty;
-        for (s.containers.items) |c| try parts.append(s.arena, c.name);
-        try parts.append(s.arena, name);
-        return std.mem.join(s.arena, ".", parts.items);
+        const outer = s.scope();
+        return if (outer.len == 0) name else std.mem.concat(s.arena, u8, &.{ outer, ".", name });
     }
 
     /// A path whose first token is at `start`: one the file uses, if `use`, and one that each
     /// constant whose value holds it names.
     fn found(s: *Scan, path: []const u8, start: usize, use: bool, line: usize) Allocator.Error!void {
         if (use and !s.gather) try s.paths.append(s.arena, .{ .text = path, .line = line });
-        for (s.values.items) |v| if (v.start <= start and start < v.end) for (v.names) |n| if (n) |name| {
-            try s.aliases.add(s.arena, name, path);
-        };
+        for (s.values.items) |v| if (v.start <= start and start < v.end) try s.aliases.add(s.arena, v.key, path);
     }
 
     /// At the `@field` at `i`: `@field(chain, "name")` and the names after it are a path when
@@ -1347,12 +1394,9 @@ const Scan = struct {
         const bases: []const []const u8, const j: usize, const otherwise: Field = switch (ts[i + 2].tag) {
             .identifier => base: {
                 const first = try s.nameOf(ts[i + 2]);
-                if (!s.gather and !s.aliases.begins(first)) return none;
+                if (!s.gather and !try s.aliases.begins(s.arena, s.scope(), first)) return none;
                 const chain = try s.chainAt(i + 3, first);
-                const hit = try s.targets(chain.path) orelse return none;
-                const paths = try s.arena.alloc([]const u8, hit.paths.len);
-                for (paths, hit.paths) |*p, target| p.* = try std.mem.concat(s.arena, u8, &.{ target, hit.rest });
-                break :base .{ paths, chain.end, none };
+                break :base .{ try s.targets(chain.path) orelse return none, chain.end, none };
             },
             .builtin => if (try s.import(i + 2)) |chain| base: {
                 const paths = try s.arena.alloc([]const u8, 1);
@@ -1387,13 +1431,17 @@ const Scan = struct {
         return .{ .end = end, .paths = paths.items };
     }
 
-    /// The paths a chain goes on from: in a pass that gathers, the chain as it is written, and
-    /// in one that knows the constants, the paths of the longest constant it begins with.
-    fn targets(s: *const Scan, chain: []const u8) Allocator.Error!?Hit {
-        if (!s.gather) return s.aliases.at(s.arena, chain);
-        const paths = try s.arena.alloc([]const u8, 1);
-        paths[0] = try std.mem.concat(s.arena, u8, &.{ written, chain });
-        return .{ .paths = paths, .name = chain, .rest = "" };
+    /// The paths a chain names: in a pass that gathers, the chain as it is written in the scope
+    /// the scan is in, and in one that knows the constants, the paths of the longest constant
+    /// it begins with, followed by the rest of the chain; or null for none.
+    fn targets(s: *const Scan, chain: []const u8) Allocator.Error!?[]const []const u8 {
+        var paths: std.ArrayList([]const u8) = .empty;
+        if (s.gather) {
+            try paths.append(s.arena, try writtenAt(s.arena, s.scope(), chain));
+        } else for (try s.aliases.at(s.arena, s.scope(), chain)) |hit| for (hit.paths) |target| {
+            try appendNew(s.arena, &paths, try std.mem.concat(s.arena, u8, &.{ target, hit.rest }));
+        };
+        return if (paths.items.len == 0) null else paths.items;
     }
 
     /// `base` followed by the names of `.name` tokens from `start` on, and the
