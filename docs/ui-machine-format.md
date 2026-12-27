@@ -873,8 +873,15 @@ document and many at once.
   `closing`, it comes to the front and the target is not followed, and the checks refuse an
   `.openAt` of a kind whose `start` can take the slot before a view. `.openEach(.Kind)` opens a
   window of `Kind` for each params the app core's `opens` gives, in its order, each that is not
-  open at its kind's `start`: the windows a session restores. `.reopen(.Kind)` gives the window
-  the machine is in the params of the context, keeping its id: its views close and it begins at
+  open at its kind's `start`: the windows a session restores. Reached in a window of `Kind` that
+  none of the params names, with its slot free and no close waiting there, that window becomes the
+  first of them that no window has, as a `.reopen` makes it: the same id, its views closed, begun
+  at the kind's `start`; the rest open beside it, and a window that has one of them comes to the
+  front. Where the params name the window, or there are none, it stays as it is; where a call
+  holds its slot, or it is `closing`, it stays so too, and each opens beside it. So a window that
+  said why a restore failed, and tried again, becomes the first window restored.
+  `.reopen(.Kind)` gives the window the machine is in the params of the context, keeping its id:
+  its views close and it begins at
   the kind's `start`, unless another window has those params, which comes to the front. It is
   reached from an action or an operation and nowhere else, is not offered while the window's
   slot is taken, and reached from an operation's `then` while it is, fails the operation with
@@ -982,7 +989,8 @@ document and many at once.
   call has `call.window`, the window it was made in, null for none; `onExternal`, `sources` and
   `onSourceEnded` get the window of the run, null for a source of the app or a `notify`;
   `onOpenWindow(window)` and `onCloseWindow(window)` hear of a window that opens and closes, a
-  `.reopen` being a close and an open of the same id, and `onFront(window, count)` of one that
+  `.reopen` being a close and an open of the same id, as is a window an `.openEach` makes one
+  it opens, and `onFront(window, count)` of one that
   came to the front, as it opened, as the runtime brought it forward or as the shell reported
   (`front`), with its `front`.
 - **No window.** A session with no window open is a normal state: the event lists no window, and

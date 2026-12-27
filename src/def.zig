@@ -325,7 +325,9 @@ pub const Target = struct {
     }
 
     /// A window of `kind` for each params the app core's `opens` gives, in
-    /// its order: each that is not open begins at its kind's `start`.
+    /// its order: each that is not open begins at its kind's `start`. Reached
+    /// in a window of `kind` that none of them names, with its slot free, that
+    /// window becomes the first that no window has, as a `.reopen` makes it.
     pub fn openEach(kind: Name) Target {
         return .{ .where = .open_each, .name = kind };
     }

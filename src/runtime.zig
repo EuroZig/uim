@@ -5039,9 +5039,23 @@ pub fn Runtime(comptime M: type) type {
                     .open_each => |k| {
                         const kind = toEnum(M.WindowKind, k);
                         const each = rt.app.vtable.opens(a, rt.app.ptr, kind);
+                        // Reached in a window of the kind that none of the params names, with its
+                        // slot free and no close waiting, that window becomes the first of them
+                        // that no window has, as a `.reopen` makes it; the rest open beside it.
+                        var into: ?*Window = if (in) |w| if (w.kind() == kind and w.slot.pending == null and
+                            !w.closing) w else null else null;
+                        if (into) |w| for (each) |params| if (typed.eql(w.window, params)) {
+                            into = null;
+                        };
                         for (each, 0..) |params, i| {
                             var of_window: M.Context = .{};
                             typed.merge(&of_window, params);
+                            if (into) |w| if (rt.windowWith(params) == null) {
+                                into = null;
+                                const started = try rt.reopen(w, params, context, via, action, payload);
+                                if (started != .shown) return started;
+                                continue;
+                            };
                             // An error of no window is shown in the last, which comes to the front last.
                             const opened = try rt.openKind(in, kind, of_window, i == each.len - 1);
                             if (!opened.new) continue;

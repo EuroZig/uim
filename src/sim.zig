@@ -709,7 +709,8 @@ pub fn Simulation(comptime M: type) type {
             /// A window of the kind closed. A machine where no target closes a window has none.
             window_closed: M.WindowKind,
             /// A window took the params of the kind, keeping its id. A kind no `.reopen` and no
-            /// `.reopenWith` names has none.
+            /// `.reopenWith` names, and no `.openEach` of which is reached in a window of it, has
+            /// none.
             window_reopened: M.WindowKind,
             /// A close of a window of the kind was reached while calls of it ran, and waited for
             /// them. A machine where no target closes a window, or that asks for no effect, has none.
@@ -858,6 +859,10 @@ pub fn Simulation(comptime M: type) type {
                 .close => any_close = true,
                 else => {},
             };
+            // An `.openEach` reached in a window of its own kind can make that window one it opens.
+            for (checks.routedPlaces(&tables), 0..) |at, n| for (at.each()) |place| if (place) |k| {
+                for (checks.successorsOf(&tables, n, .of(k))) |t| eachIn(t, k, &reopens);
+            };
             var is_window: [kind_count]bool = undefined;
             for (&is_window, opens, reopens) |*w, o, r| w.* = o or r;
             const none: [kind_count]bool = @splat(false);
@@ -876,6 +881,22 @@ pub fn Simulation(comptime M: type) type {
                 .closing = placesOf(kind_count, if (any_close and has_effects) is_window else none),
             };
         };
+
+        /// Marks in `reopens` the kind of an `.openEach` that `target`, followed in a window of
+        /// the kind `place`, reaches in a window of its own kind: at once, or past a `.replace`,
+        /// a `.cancelOf` and an `.over`, or in the window an `.openAt` or an `.openWith` goes on in.
+        fn eachIn(comptime target: m.Target, comptime place: usize, reopens: *[kind_count]bool) void {
+            switch (target) {
+                .open_each => |k| if (k == place) {
+                    reopens[k] = true;
+                },
+                .replace => |inner| eachIn(inner.*, place, reopens),
+                .cancel_of => |x| eachIn(x.target.*, place, reopens),
+                .over => |o| eachIn(o.target.*, place, reopens),
+                .open_at, .open_with => |o| eachIn(o.target.*, o.kind, reopens),
+                else => {},
+            }
+        }
 
         /// Those of `n` kinds, sources, effects or tasks that have a point of one sort: the place of
         /// each among them, null for one without, and how many have one.

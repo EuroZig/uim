@@ -659,6 +659,7 @@ window (`Runtime(M).One`).
     `test/open_with_test.zig` (the windows calls in no window found, opened or brought forward
     and gone on in), `test/over_test.zig` (what the target of an `.over` shows over its view),
     `test/open_as_test.zig` (the windows an `.openAs` opens with params of fields of other names),
+    `test/open_each_test.zig` (the window an `.openEach` is reached in made the first it opens),
     `test/on_action_test.zig` (each action taken told to the app core before what it does, none
     the runtime refuses, the same in a replay of its log),
     `test/relations_test.zig` (the reasons a relation rules out, of the state, a window's and a
@@ -1042,12 +1043,14 @@ The machine's **points** are what a session counts and an exploration seeks:
   (`window_reopened`), and a close was reached while calls of the window ran, and waited for them
   (`closing`): a kind has the first where a target opens a window of it, the second and the last
   where a target closes a window and, for `closing`, effects are asked for, and the third where a
-  `.reopen` or a `.reopenWith` names it; a machine that names no windows has none of them. Per
-  view an operation names in its `asks`, a call of it asked with the view (`question`), the
-  question was answered (`answered`) and cancelled (`question_cancelled`), whichever way. The
-  app core stated a name of the machine's `sometimes` (`sometimes`, one per name, whether a line
-  states it or none; ui-machine-format.md, section 7.4): the runtime installs its record on the
-  thread while it handles a message, and tells its probe each name stated in it, once. A
+  `.reopen` or a `.reopenWith` names it, or an `.openEach` of it is reached in a window of it,
+  which it can make one it opens (the walk of the checks' `routedPlaces`); a machine that names
+  no windows has none of them. Per view an operation names in its `asks`, a call of it asked
+  with the view (`question`), the question was answered (`answered`) and cancelled
+  (`question_cancelled`), whichever way. The app core stated a name of the machine's `sometimes`
+  (`sometimes`, one per name, whether a line states it or none; ui-machine-format.md, section
+  7.4): the runtime installs its record on the thread while it handles a message, and tells its
+  probe each name stated in it, once. A
   view, an action and a reason are points of the view, whichever window shows it; an app action
   sent to no window is no point. A task that runs once more was started while a
   call of it ran (`while_running`), and ran once more (`once_more`); a task refused while it
