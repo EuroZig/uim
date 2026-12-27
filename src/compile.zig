@@ -830,6 +830,7 @@ pub fn Compiled(comptime d: def.Machine) type {
         /// Whether an action or an operation starts each task, by its place, in its `starts` or
         /// its `starts_everywhere`.
         const way_started: [d.tasks.len]bool = blk: {
+            @setEvalBranchQuota(quota);
             var out: [d.tasks.len]bool = @splat(false);
             for (machine.operations) |o| for (o.starts ++ o.starts_everywhere) |i| {
                 out[i] = true;
