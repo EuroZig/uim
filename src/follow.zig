@@ -467,7 +467,9 @@ pub fn Follow(comptime M: type) type {
                 .window_opened, .window_closed, .window_reopened, .closing => |k| .{
                     .node = Outline.nodeOf(.window, m.indexOf(k)),
                 },
-                .question, .answered, .question_cancelled => |q| .{ .node = Outline.nodeOf(.view, m.indexOf(q.view)) },
+                .question, .answered, .question_cancelled, .question_withdrawn => |q| .{
+                    .node = Outline.nodeOf(.view, m.indexOf(q.view)),
+                },
                 .stopped, .quitting, .quit_called, .quit_withdrawn, .turn_waited, .sometimes => .{},
             };
         }

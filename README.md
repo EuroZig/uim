@@ -110,7 +110,8 @@ The API of each part is described at the top of its file and on its declarations
   step the call has left as `stale`, and failing with `Internal` a call that asks for an effect
   after one that ends its call (`ends_call`), a call that asks the person with a dialog its
   operation names (`asks`) and waits, with no effect handed out, for the dialog's answer, typed
-  per view and action, or its cancel (`.answer`, `.cancel`), an action that cancels the calls
+  per view and action, or its cancel (`.answer`, `.cancel`), or the question withdrawn where the
+  `requires` of the dialog stops holding, the call going on, an action that cancels the calls
   of an operation in its window, offered while one is there to cancel (`.cancelOf`), a dialog
   the model opens over whatever a window shows where its condition holds, and closes once it
   stops holding (`opens`), a view shown and a target gone on at over it in one message
@@ -200,7 +201,7 @@ The API of each part is described at the top of its file and on its declarations
   it sent as a log holds it, closes windows as the user does, holds its invariants per window,
   naming the window of a problem, and counts per kind of window one opened, closed and reopened
   and a close that waited for calls as points, and per view an operation asks with a question
-  asked, answered and cancelled. A world
+  asked, answered and cancelled, and withdrawn where the view has a `requires`. A world
   that behaves at random is told its seed when a session starts. A world may declare measures,
   numbers it reads after each check such as the bytes its app core holds, each held against one
   of what is shown, and a session fails where one grows past a limit over a window of checks

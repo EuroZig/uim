@@ -450,6 +450,9 @@ pub fn Runtime(comptime M: type) type {
             /// `Cancelled`: by the view's `.cancel`, the driver's `cancel`, the close of the
             /// window or a quit.
             cancelled: OpError,
+            /// The `requires` of the view, which the call asked with, stopped holding: the
+            /// question is withdrawn, and the call is not cancelling.
+            withdrawn: M.View,
         };
 
         /// A call in flight, as the reading hooks `state`, `viewModel` and
@@ -1617,6 +1620,10 @@ pub fn Runtime(comptime M: type) type {
                     const asked: M.Asked(op) = switch (how) {
                         .answered => |x| .{ .result = M.answeredOf(op, x.view, x.action, x.payload) },
                         .cancelled => |e| .{ .failure = e },
+                        .withdrawn => |view| if (comptime @hasField(M.Asked(op), "withdrawn"))
+                            .{ .withdrawn = M.withdrawnOf(op, view) }
+                        else
+                            std.debug.panic("{t} was withdrawn in {t}, which has no requires", .{ op, view }),
                     };
                     return @unionInit(M.Last(op), "asked", asked);
                 },
@@ -1878,6 +1885,9 @@ pub fn Runtime(comptime M: type) type {
             /// A question of a call of the operation was cancelled: by its view, the driver,
             /// the close of its window or a quit.
             question_cancelled: Asking,
+            /// A question of a call of the operation was withdrawn: the `requires` of the view
+            /// stopped holding.
+            question_withdrawn: Asking,
             /// A call was made: `prepare` made its request, and its subject was named. The call
             /// is valid while the probe is told, as it is for `stepping` and `released`.
             made: *const Request,
@@ -2022,6 +2032,8 @@ pub fn Runtime(comptime M: type) type {
         quit_call: u64 = 0,
         /// How many quits were withdrawn in the session.
         withdrawn: u32 = 0,
+        /// How many questions were withdrawn in the message at hand (`withdrawOne`).
+        withdrawals: u32 = 0,
         failed: Self.Failed = .{ .reason = .internal, .cause = "" },
         /// The concurrent calls and those of tasks, in the order they were made.
         background: std.AutoArrayHashMapUnmanaged(u64, *Box) = .empty,
@@ -3729,6 +3741,7 @@ pub fn Runtime(comptime M: type) type {
             rt.retired.clearRetainingCapacity();
             _ = rt.scratch.reset(.retain_capacity);
             rt.steps = 0;
+            rt.withdrawals = 0;
             rt.beside = .empty;
             rt.beside_started = .empty;
             rt.begun = true;
@@ -4448,9 +4461,9 @@ pub fn Runtime(comptime M: type) type {
             return rt.afterStep(box, went, cancelled);
         }
 
-        /// The question `box`'s call asks ended, `how`: answered, or cancelled, its window
-        /// closing or the app quitting. `step` is handed it, and the view it asked with closes
-        /// after `step` read what it submitted; the call goes on as `step` answered.
+        /// The question `box`'s call asks ended, `how`: answered, cancelled, its window
+        /// closing or the app quitting, or withdrawn. `step` is handed it, and the view it asked
+        /// with closes after `step` read what it submitted; the call goes on as `step` answered.
         fn askEnded(rt: *Self, box: *Box, how: Reply) Broken!Event {
             const view = box.asking.?;
             const w = rt.windowOfCall(box).?;
@@ -4468,7 +4481,11 @@ pub fn Runtime(comptime M: type) type {
             box.asking = null;
             const cancelled = how == .cancelled;
             const asking: Way.Asking = .{ .op = box.request.call.op, .view = view };
-            rt.probed(if (cancelled) .{ .question_cancelled = asking } else .{ .answered = asking });
+            rt.probed(switch (how) {
+                .answered => .{ .answered = asking },
+                .cancelled => .{ .question_cancelled = asking },
+                .withdrawn => .{ .question_withdrawn = asking },
+            });
             box.cancelling = false;
             const went = rt.advance(box, .{ .asked = how });
             // Nothing opens over the view a call asks with while it asks.
@@ -5592,13 +5609,13 @@ pub fn Runtime(comptime M: type) type {
         }
 
         /// The place in the stack of `w` of the view nearest the top whose `requires` does not
-        /// hold, if any.
+        /// hold, if any, but a view a call asks with: its question is withdrawn (`withdrawOne`).
         fn groundLost(rt: *Self, w: *Window) ?usize {
             var index = w.stack.len;
             while (index > 0) {
                 index -= 1;
                 const frame = w.stack.held[index].frame;
-                if (viewDef(frame.view).requires == null) continue;
+                if (viewDef(frame.view).requires == null or asksWith(frame.view)) continue;
                 if (!M.conditions.requires(frame.view, rt.viewCx(w, index, rt.liveState()))) return index;
             }
             return null;
@@ -5784,7 +5801,52 @@ pub fn Runtime(comptime M: type) type {
                     .{ w.id, w.kind() },
                 ));
             };
-            return .{ .shown = try rt.makeShown() };
+            // A question whose `requires` doesn't hold is withdrawn before the views are shown,
+            // and again where leaving the views that lost their ground made it stop holding.
+            if (try rt.withdrawOne()) |ev| return ev;
+            const shown = try rt.makeShown();
+            if (try rt.withdrawOne()) |ev| return ev;
+            return .{ .shown = shown };
+        }
+
+        /// Withdraws the first question open whose view's `requires` does not hold
+        /// (`unheldQuestion`): `step` is handed it withdrawn, its view closes, and its call goes
+        /// on as `step` answered. The event that led to, or null where every question holds.
+        fn withdrawOne(rt: *Self) Broken!?Event {
+            if (comptime !withdraws) return null;
+            const box = rt.unheldQuestion() orelse return null;
+            rt.withdrawals += 1;
+            if (rt.withdrawals > max_steps) return rt.broken(print(
+                rt.scratch.allocator(),
+                "more than {d} questions in a row withdrawn in one message",
+                .{max_steps},
+            ));
+            return try rt.askEnded(box, .{ .withdrawn = box.asking.? });
+        }
+
+        /// Does an operation ask with a view that has a `requires`?
+        const withdraws = blk: {
+            for (M.machine.operations) |op| for (op.asks) |v| {
+                if (M.machine.views[v].requires != null) break :blk true;
+            };
+            break :blk false;
+        };
+
+        /// The call whose question is open on top of a window, of a view whose `requires` does
+        /// not hold, if any: not in a window that closes, and none while the app decides to quit
+        /// or quits, when nothing moves.
+        fn unheldQuestion(rt: *Self) ?*Box {
+            if (rt.quits()) return null;
+            for (rt.opened.items) |w| {
+                if (w.closing) continue;
+                const on_top = (w.top() orelse continue).view;
+                if (viewDef(on_top).requires == null or !asksWith(on_top)) continue;
+                const box = w.slot.pending orelse continue;
+                if (box.asking != on_top or box.ask_params != null) continue;
+                if (M.conditions.requires(on_top, rt.viewCx(w, w.stack.len - 1, rt.liveState()))) continue;
+                return box;
+            }
+            return null;
         }
 
         // ---- availability ----

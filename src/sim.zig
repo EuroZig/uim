@@ -723,6 +723,10 @@ pub fn Simulation(comptime M: type) type {
             /// A question of a call of the operation was cancelled, by the view's `.cancel`, the
             /// driver's `cancel`, the close of its window or a quit.
             question_cancelled: Asking,
+            /// A question of a call of the operation was withdrawn: the `requires` of the view
+            /// stopped holding. There is one for each view with a `requires` each operation names
+            /// in its `asks`.
+            question_withdrawn: Asking,
             /// The app core stated that what the name names is so (`uim.Sometimes`). There is one
             /// for each name of the machine's `sometimes`, whether a line states it or none.
             sometimes: M.Sometimes,
@@ -758,7 +762,7 @@ pub fn Simulation(comptime M: type) type {
                             .{ id(x.view), id(condition), id(why) },
                         ),
                     },
-                    inline .question, .answered, .question_cancelled => |x, tag| try w.print(
+                    inline .question, .answered, .question_cancelled, .question_withdrawn => |x, tag| try w.print(
                         ".{{ .{t} = .{{ .op = .{f}, .view = .{f} }} }}",
                         .{ tag, id(x.op), id(x.view) },
                     ),
@@ -810,6 +814,7 @@ pub fn Simulation(comptime M: type) type {
             question: usize,
             answered: usize,
             question_cancelled: usize,
+            question_withdrawn: usize,
             sometimes: usize,
             len: usize,
         };
@@ -828,6 +833,23 @@ pub fn Simulation(comptime M: type) type {
         /// doesn't ask with.
         fn questionPlace(x: Point.Asking) ?usize {
             for (questions, 0..) |q, i| if (q.op == x.op and q.view == x.view) return i;
+            return null;
+        }
+
+        /// Those of `questions` whose view has a `requires`: a question withdrawn has a point
+        /// per pair.
+        const withdrawable: []const Point.Asking = blk: {
+            var out: []const Point.Asking = &.{};
+            for (questions) |q| if (viewOf(q.view).requires != null) {
+                out = out ++ .{q};
+            };
+            break :blk out;
+        };
+
+        /// The place of a question of `op` with `view` among `withdrawable`, null for one
+        /// that is not among them.
+        fn withdrawnPlace(x: Point.Asking) ?usize {
+            for (withdrawable, 0..) |q, i| if (q.op == x.op and q.view == x.view) return i;
             return null;
         }
 
@@ -1108,6 +1130,8 @@ pub fn Simulation(comptime M: type) type {
             at += questions.len;
             l.question_cancelled = at;
             at += questions.len;
+            l.question_withdrawn = at;
+            at += withdrawable.len;
             l.sometimes = at;
             at += sometimes_count;
             l.len = at;
@@ -1129,7 +1153,8 @@ pub fn Simulation(comptime M: type) type {
         /// more started while it ran and run once more, a step that waited for each turn, per
         /// kind a window opened, closed and reopened, and a close that waited, where a target
         /// does it (`window_targets`), each view an operation asks with asked, answered and
-        /// cancelled (`questions`), and each name of the machine's `sometimes` stated.
+        /// cancelled (`questions`), and withdrawn where it has a `requires` (`withdrawable`),
+        /// and each name of the machine's `sometimes` stated.
         pub const points: [layout.len]Point = blk: {
             @setEvalBranchQuota(1_000_000);
             var out: [layout.len]Point = undefined;
@@ -1200,6 +1225,7 @@ pub fn Simulation(comptime M: type) type {
                 out[layout.answered + k] = .{ .answered = q };
                 out[layout.question_cancelled + k] = .{ .question_cancelled = q };
             }
+            for (withdrawable, 0..) |q, k| out[layout.question_withdrawn + k] = .{ .question_withdrawn = q };
             for (0..sometimes_count) |i| out[layout.sometimes + i] = .{ .sometimes = @fromBackingInt(i) };
             break :blk out;
         };
@@ -1760,6 +1786,7 @@ pub fn Simulation(comptime M: type) type {
                 .question => |x| return layout.question + (questionPlace(x) orelse return null),
                 .answered => |x| return layout.answered + (questionPlace(x) orelse return null),
                 .question_cancelled => |x| return layout.question_cancelled + (questionPlace(x) orelse return null),
+                .question_withdrawn => |x| return layout.question_withdrawn + (withdrawnPlace(x) orelse return null),
                 .sometimes => |s| return layout.sometimes + @backingInt(s),
             }
         }
@@ -1825,6 +1852,7 @@ pub fn Simulation(comptime M: type) type {
                 .question => |x| .{ .question = x },
                 .answered => |x| .{ .answered = x },
                 .question_cancelled => |x| .{ .question_cancelled = x },
+                .question_withdrawn => |x| .{ .question_withdrawn = x },
                 .sometimes => |s| .{ .sometimes = s },
                 .made, .stepping, .released, .unrouted_error, .marked, .stopped => null,
             };

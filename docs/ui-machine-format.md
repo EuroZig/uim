@@ -491,9 +491,10 @@ search over it, is one target:
 question of a call of that operation opens: no target names it. It opens over the call's window,
 on top of whatever is shown, with the params `step` gave, and nothing opens over it while the
 call asks. It has an action whose `do` is `.answer` and one whose `do` is `.cancel`; its other
-actions stay, quit or close the window; it has no `requires` and takes no global actions but
-the ones that quit and close. So it is left only by an answer, a cancel, the end of its call or
-with its window.
+actions stay, quit or close the window; it takes no global actions but the ones that quit and
+close. It may have a `requires` whose `otherwise` is `.back`: where its condition stops holding,
+the question is withdrawn (section 5). So it is left only by an answer, a cancel, a question
+withdrawn, the end of its call or with its window.
 
 **A view the model opens** (`opens`) is a dialog that a fact of the model opens, such as a
 document changed on disk by another app, which a notification, a source, a task or the result of
@@ -761,6 +762,8 @@ A view can name what it rests on. When that is gone, the machine leaves the view
   - a view of another kind opens as its kind opens over the views under it, once it is out.
 
   A question of a call (section 3) stays on top whatever is left under it: it rests on its call.
+  Where its own `requires` doesn't hold, the question is withdrawn (section 5), and its view
+  closes as `.back` closes it.
 - **From the top down,** so that a view over another that rests on the same ground, and says so
   in a `requires` of its own, leaves by its own `otherwise` first: a menu of an item that goes
   closes before the main view under it gives way.
@@ -1389,6 +1392,34 @@ ask with in `asks` (section 3):
   no view opens, neither `onOpen` nor `onClose` of it is called, and `step` is handed `asked` with
   `Cancelled` in the same message. Every hook of a call reads the mark, `call.cancelling`, from
   `cancel(id)` until a step ends with `Cancelled` or a question ends.
+- **A question is withdrawn where its view's `requires` stops holding,** such as one whose
+  helper program went while it waited for the answer:
+
+  ```zig
+  .{ .name = .PassphraseDialog, .kind = .dialog, .params = Prompt,
+     .requires = .{ .holds = .helperRuns, .otherwise = .back }, .actions = … },
+  ```
+
+  The condition is read as every `requires` is, before each `Shown` event. Where it doesn't
+  hold, the view closes, and `step` is handed `asked` with `withdrawn`, the view
+  (`M.WithdrawnOf(op)`, an enum of the views of `asks` with a `requires`), in the same message.
+  It is no cancel: the call is not marked as cancelling, and `step` answers with the next step,
+  such as an effect that waits for what the effect before left running. `M.Asked(op)` has the
+  case only where `op` asks with a view that has a `requires`:
+
+  ```zig
+  .asked => |how| switch (how) {
+      .result => |answer| …,
+      .failure => |e| …, // Cancelled
+      .withdrawn => |view| …, // .PassphraseDialog
+  },
+  ```
+
+  What the person sent for the view after it closed is stale. While the app decides to quit or
+  quits, and in a window that closes, a question stays, as every view does; once a quit is
+  withdrawn, the check runs again. A question that `step` asks while its
+  condition doesn't hold opens and is withdrawn in the same message. The log holds no line of
+  its own for it: it follows from the messages before it, which a replay sends.
 - **A question that can't be asked fails the call with `Internal`:** one of a call of a task or
   of no window, of a call that stops, one at the first step, one after an effect that ends its
   call, one right after a question that was cancelled, and one in a window that shows no view
@@ -2318,7 +2349,9 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   cancelled, so an operation that asks is cancellable`), or lists an effect called `ask` or
   `asked` (`operations.Op.Sync.effects.ask: an operation that asks lists no effect called "ask":
   its question is called so in \`step\``). A view an operation asks with is not a dialog, has a
-  `requires`, or takes the global actions (`views.PassphraseDialog: a view an operation asks
+  `requires` whose `otherwise` is not `.back` (`views.PassphraseDialog.requires: "otherwise" of
+  a view an operation asks with is .back: its question is withdrawn and the view closes`), or
+  takes the global actions (`views.PassphraseDialog: a view an operation asks
   with takes no global actions but the ones that quit and close`); it has no action whose `do`
   is `.answer`, or none whose `do` is `.cancel` (`a view an operation asks with needs an action
   that cancels`); another action of it does more than stay, quit or close the window

@@ -29,8 +29,8 @@
 //!    and has many runs only with a type of request.
 //!    The questions fit (`asking`): an operation that asks names views the
 //!    machine has, once each, is blocking or detached and cancellable, and lists no
-//!    effect called `ask` or `asked`; a view it asks with is a dialog without `requires`
-//!    or global actions, with an action that answers and one that cancels, whose other
+//!    effect called `ask` or `asked`; a view it asks with is a dialog without global
+//!    actions, whose `requires` goes `.back`, with an action that answers and one that cancels, whose other
 //!    actions stay, quit or close; no target opens it; `.answer` and `.cancel` are the
 //!    `do` of an action of such a view alone.
 //!    The quit fits (`quits`): the operation a quit runs first (`at_quit`)
@@ -1316,7 +1316,8 @@ fn Checker(comptime compiled: Types) type {
         /// An operation's `asks` names views the machine has, each once; an operation that
         /// asks is blocking or detached, and cancellable, and lists no effect called `ask` or
         /// `asked`, the names of its question in `step`. A view it asks with is a dialog with
-        /// no `requires` and no global actions, has an action that answers and one that
+        /// no global actions, whose `requires`, if it has one, goes `.back`, has an action that
+        /// answers and one that
         /// cancels, and its other actions stay, quit or close the window. No target opens it,
         /// so its params are those `step` gives with `ask` alone. `.answer` and `.cancel` are
         /// the `do` of an action of such a view, and nothing else.
@@ -1355,8 +1356,12 @@ fn Checker(comptime compiled: Types) type {
                     continue;
                 }
                 if (v.kind != .dialog) return say(at, "a view an operation asks with is a dialog", .{});
-                if (v.requires != null) return say(at, "a view an operation asks with has no requires: it " ++
-                    "stays while its call asks", .{});
+                if (v.requires) |r| if (r.otherwise.where != .back) return say(
+                    at ++ ".requires",
+                    "\"otherwise\" of a view an operation asks with is .back: its question is withdrawn " ++
+                        "and the view closes",
+                    .{},
+                );
                 if (v.global) return say(at, "a view an operation asks with takes no global actions but the " ++
                     "ones that quit and close", .{});
                 var answers = false;

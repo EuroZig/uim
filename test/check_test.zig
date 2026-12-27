@@ -2073,11 +2073,16 @@ test "a view an operation asks with is a dialog that answers and cancels, and is
         askingMachine(asks_op, .{ .name = .Ask, .kind = .popover, .actions = ask_view.actions }, &.{}, work),
         "views.Ask: a view an operation asks with is a dialog",
     );
+    // Its `requires` goes back: the question is withdrawn and the view closes.
     comptime var required = ask_view;
     required.requires = .{ .holds = .ok, .otherwise = .back };
+    try expectFine(askingMachine(asks_op, required, &.{}, work));
+    comptime var homeward = ask_view;
+    homeward.requires = .{ .holds = .ok, .otherwise = .home };
     try expectProblem(
-        askingMachine(asks_op, required, &.{}, work),
-        "views.Ask: a view an operation asks with has no requires: it stays while its call asks",
+        askingMachine(asks_op, homeward, &.{}, work),
+        "views.Ask.requires: \"otherwise\" of a view an operation asks with is .back: its question is " ++
+            "withdrawn and the view closes",
     );
     comptime var global = ask_view;
     global.global = true;

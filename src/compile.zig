@@ -565,12 +565,42 @@ pub fn Compiled(comptime d: def.Machine) type {
 
         /// How a question of `op` ended: its answer, or the error `Cancelled`, where the
         /// person cancelled it, the driver cancelled the call, or its window closed or the app
-        /// quit.
+        /// quit; where `op` asks with a view that has a `requires`, also `withdrawn`, the view
+        /// whose condition stopped holding (`WithdrawnOf(op)`): the call is not cancelling.
         pub fn Asked(comptime op: Operation) type {
-            return union(enum) {
+            if (comptime withdrawable(op).len == 0) return union(enum) {
                 result: AnsweredOf(op),
                 failure: OpError,
             };
+            return union(enum) {
+                result: AnsweredOf(op),
+                failure: OpError,
+                withdrawn: WithdrawnOf(op),
+            };
+        }
+
+        /// The views `op` asks with that have a `requires`, whose question is withdrawn where
+        /// it stops holding: an enum of their names, in the order of `asks`.
+        pub fn WithdrawnOf(comptime op: Operation) type {
+            return EnumOf(withdrawable(op));
+        }
+
+        /// The names of the views `op` asks with that have a `requires`, in the order of `asks`.
+        fn withdrawable(comptime op: Operation) []const []const u8 {
+            var names: []const []const u8 = &.{};
+            for (d.operations[@backingInt(op)].asks) |v| {
+                if (d.views[@backingInt(@field(View, @tagName(v)))].requires != null) names = names ++ .{@tagName(v)};
+            }
+            return names;
+        }
+
+        /// The question of `op` with `view` withdrawn, as `WithdrawnOf(op)`. The runtime
+        /// withdraws a question only of a view with a `requires`.
+        pub fn withdrawnOf(comptime op: Operation, view: View) WithdrawnOf(op) {
+            inline for (comptime withdrawable(op)) |name| {
+                if (view == @field(View, name)) return @field(WithdrawnOf(op), name);
+            }
+            std.debug.panic("{t} was withdrawn in {t}, which has no requires", .{ op, view });
         }
 
         /// The answer to a question of `op`, as `step` is handed it: a case per view `op`

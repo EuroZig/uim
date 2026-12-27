@@ -289,7 +289,12 @@ changed, and a view over it that rests on the same ground says so in a `requires
 leaves first. The check waits while the window waits for a blocking call, while a close waits,
 and while the app decides to quit or quits ([format](ui-machine-format.md), section 3.3). A
 blocking call that asks the person holds the window for the person, not for itself: the views
-under its question are checked.
+under its question are checked. The question rests on its call, and may rest on more: where the
+`requires` of the view it asks with stops holding, such as a helper program that went while it
+waited for the answer, the question is withdrawn. The view closes, and `step` is handed
+`withdrawn` in `M.Asked(op)`, no cancel, so the call goes on as `step` answers. It follows from
+the state, which a replay builds from the same messages, so the log holds no line of its own
+for it.
 
 **A fact of the model may open a dialog.** A view that names `opens`, a condition and the kinds
 of windows, is a dialog no action leads to: after each message, where the runtime checks the
@@ -588,8 +593,9 @@ window (`Runtime(M).One`).
     a call of it that ends without a report of its effect; an effect that ends its call and a
     source of one run; a quiet error route, and a call that ends in `Internal` by one; the calls
     that wait for their subject once the session failed; a call that asks the person with a view
-    its operation `asks` with, the one way a call asks, and waits for the answer, and a question
-    asked while its call is cancelled; error routes that fall
+    its operation `asks` with, the one way a call asks, and waits for the answer, a question
+    asked while its call is cancelled, and one withdrawn where the `requires` of its view stops
+    holding, its call going on; error routes that fall
     back by where a call runs, a view an error opens holding the error, the app's error and the
     model the app core builds of it, and a task's call, which follows no route; the time an
     interval posts; a view under others whose ground goes, left where it is by each kind of
@@ -611,7 +617,7 @@ window (`Runtime(M).One`).
     `test/app_error_test.zig`, `test/task_errors_test.zig`, `test/time_test.zig`,
     `test/late_types_test.zig`, `test/cancel_of_test.zig`, `test/model_opens_test.zig`,
     `test/payload_names_test.zig`, `test/under_test.zig`, `test/over_test.zig`,
-    `test/beside_test.zig`, `test/open_as_test.zig`
+    `test/beside_test.zig`, `test/open_as_test.zig`, `test/withdrawn_test.zig`
 - App core
   - What: **Journeys**: send an action, check each effect its call asks for, resolve it with a
     prepared result, check the view, view model and state
@@ -1047,7 +1053,8 @@ The machine's **points** are what a session counts and an exploration seeks:
   which it can make one it opens (the walk of the checks' `routedPlaces`); a machine that names
   no windows has none of them. Per view an operation names in its `asks`, a call of it asked
   with the view (`question`), the question was answered (`answered`) and cancelled
-  (`question_cancelled`), whichever way. The app core stated a name of the machine's `sometimes`
+  (`question_cancelled`), whichever way, and, where the view has a `requires`, withdrawn
+  (`question_withdrawn`). The app core stated a name of the machine's `sometimes`
   (`sometimes`, one per name, whether a line states it or none; ui-machine-format.md, section
   7.4): the runtime installs its record on the thread while it handles a message, and tells its
   probe each name stated in it, once. A
