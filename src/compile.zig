@@ -44,8 +44,8 @@
 //!   payload, and `PayloadOf(action)`, the one payload type of an action
 //! - `Subject`, the machine's one type of what a call acts on
 //! - `FieldOf(form)`, the fields of a form as an enum, and
-//!   `labelOf(form, field, language)`, the label its fields type declares for
-//!   a field in a language, one of the words of a field (`check.fieldWordsOf`);
+//!   `labelOf(form, field, speech)`, the label its fields type declares for
+//!   a field in a `Speech`, one of the words of a field (`check.fieldWordsOf`);
 //!   `NotesOf(form)`, a text per field, and `FlagsOf(form)`, a flag per field
 //! - `machine`, the tables (machine.zig), with the actions each view accepts
 //! - `digest`, a hash of the machine's names, types and tables (digest.zig)
@@ -96,8 +96,11 @@ pub fn Compiled(comptime d: def.Machine) type {
         pub const State = d.state;
         /// The languages the app speaks (`def.Machine.languages`), an enum.
         pub const Language = d.languages;
+        /// What a word is said in: the machine's `speech`, a struct of the language and what else
+        /// the words vary by, or `Language` where it names none.
+        pub const Speech = check.SpeechOf(d);
         /// The machine's texts (`def.Machine.texts`): a struct of a field
-        /// per text, whose `of(language)` a view model, a test and the app
+        /// per text, whose `of(speech)` a view model, a test and the app
         /// core read, and the header exports by the ids `<P>_TEXT_<name>`.
         pub const texts = d.texts;
 
@@ -783,11 +786,12 @@ pub fn Compiled(comptime d: def.Machine) type {
             @setEvalBranchQuota(quota);
             return std.meta.FieldEnum(FieldsOf(form));
         }
-        /// The label of `field` of `form` in `language`: the `label` its
-        /// fields type declares, or null for a form whose type declares none.
-        pub fn labelOf(comptime form: Form, field: FieldOf(form), language: Language) ?[]const u8 {
+        /// The label of `field` of `form` in `speech`, a language where the machine names no
+        /// speech: the `label` its fields type declares, or null for a form whose type
+        /// declares none.
+        pub fn labelOf(comptime form: Form, field: FieldOf(form), speech: Speech) ?[]const u8 {
             const F = FieldsOf(form);
-            return if (@hasDecl(F, "label")) F.label(field, language) else null;
+            return if (@hasDecl(F, "label")) F.label(field, speech) else null;
         }
         pub fn NotificationOf(comptime kind: NotificationKind) type {
             return @FieldType(Notification, @tagName(kind));

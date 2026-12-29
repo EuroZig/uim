@@ -72,7 +72,7 @@ The API of each part is described at the top of its file and on its declarations
   (`M.KeptOf(op)`), the actions that can reach an operation, each with its payload
   (`M.ActionOf(op)`), the one payload type of an action (`M.PayloadOf(action)`), the form of a
   view (`M.formOf(view)`), the fields of a form as an enum (`M.FieldOf(form)`) and the label of
-  each in a language (`M.labelOf(form, field, language)`), the conditions and the variables each reads, with their
+  each in a speech (`M.labelOf(form, field, speech)`), the conditions and the variables each reads, with their
   types (`M.Condition`, `M.Variable`, `M.ValueOf(variable)`, `M.conditions.reads(condition)`),
   the reasons of the conditions that name them (`M.Reason`, `M.ReasonOf(condition)`), each with
   a flat id (`M.reasonId(reason)`), and those the `when` of an action can give in a view
@@ -89,8 +89,9 @@ The API of each part is described at the top of its file and on its declarations
   (`M.sourceOfKind(kind)`, `M.sourceOfTask(task)`), the kinds of windows, a window with its
   params and with its id (`M.WindowKind`, `M.Window`, `M.WindowRef`), the params and the live
   state of a kind (`M.WindowParamsOf(kind)`, `M.WindowStateOf(kind)`), the kinds a view is shown
-  in (`M.kindsOf(view)`), the machine's languages (`M.Language`) and
-  texts (`M.texts.of(language)`) and its digest (`M.digest`)
+  in (`M.kindsOf(view)`), the machine's languages (`M.Language`), what its words are said in,
+  the language and what else they vary by (`M.Speech`), and its texts (`M.texts.of(speech)`)
+  and its digest (`M.digest`)
 - `src/digest.zig`: The digest of a compiled machine, a hash of its names, types, tables and
   relations made when it is compiled, by which a log names the machine it was recorded on
 - `src/check.zig`: The checks Zig's compiler doesn't make, run at compile time, which actions
@@ -176,11 +177,12 @@ The API of each part is described at the top of its file and on its declarations
   with its typed inline functions, which find a window of a shown event by its id and the call
   it waits for, read the params of a window, the model of the app's error, and a view model of
   a window by its view or its type wherever the view is in the stack, or of one open view, its
-  the enum of the machine's languages, its texts by their ids with a table per language, each
+  the enum of the machine's languages and of each other value its words vary by, its texts by
+  their ids with a table per language, or per value of its speech, each
   word of each case of an enum or a union, its `text` and every other function of the type that
   takes the case and the language and returns a string, each word of each field of a form, its
   `label` and every other function of its fields type that takes the field and the language and
-  returns a string, each in a language, the app's sentences for why a core was not made and why
+  returns a string, each in a language, or in a speech, the app's sentences for why a core was not made and why
   a session failed, an id
   for each reason of each condition, and `<prefix>_Secret`, by which a shell knows a secret field;
   each struct, field, enum, case and word with the doc comment of its source, which

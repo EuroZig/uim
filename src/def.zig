@@ -148,8 +148,8 @@ pub const Machine = struct {
     /// error and a hint per field, and how many edits it has had. A fields
     /// type may declare `pub fn label(field: std.meta.FieldEnum(@This()),
     /// language: Language) []const u8`, a label that is not empty for every
-    /// field in every language; the header has
-    /// `<prefix>_<Form>_label(language, field)` for it.
+    /// field in every language, which takes the `speech` where the machine
+    /// names one; the header has `<prefix>_<Form>_label(language, field)` for it.
     forms: []const Typed = &.{},
     /// The type of what a call acts on: one for the whole machine. An
     /// operation with `subject = true` names one with each call. The calls
@@ -160,16 +160,25 @@ pub const Machine = struct {
     /// one at least; a machine of one language names an enum of one case. Every word of a case
     /// and of a form's field takes the language, and `texts` gives a table per language.
     languages: type = enum {},
+    /// What the words vary by beside the language, where they vary by more: a struct whose first
+    /// field is `language`, of `languages`, and each other an exhaustive enum of a case at least,
+    /// `struct { language: Language, platform: Platform }`. Every word, the texts' `of` and the
+    /// core's failures then take a value of it in place of the language, a table is made for
+    /// each of its values, and each of the header's words takes its fields in their order,
+    /// `<prefix>_text(language, platform, id)`. Null where the words vary by the language alone.
+    speech: ?type = null,
     /// The app's text that never changes, the same on every platform: a
     /// struct whose every field is a text, `save: []const u8`, which
     /// declares `pub fn of(language: Language) @This()`, the table of each
-    /// of `languages`. The header has an id `<P>_TEXT_<name>` for each and
+    /// of `languages`, or `pub fn of(speech: Speech) @This()`, of each value of
+    /// the `speech`. The header has an id `<P>_TEXT_<name>` for each and
     /// `<p>_text(language, id)`.
     texts: type = struct {},
     /// The app's words for why its core could not be made and why its session failed, in each
     /// of `languages`: a type that declares `pub fn created(kind: CreateFailureKind, language:
     /// Language) []const u8` and `pub fn failed(reason: FailedReason, language: Language)
-    /// []const u8`, each a sentence that is not empty for every case in every language. A
+    /// []const u8`, each a sentence that is not empty for every case in every language, and
+    /// each taking the `speech` where the machine names one. A
     /// machine that names languages names it; one with no language names none, and its shell
     /// shows the sentences for the log. The header has `<prefix>_create_failure_text(language,
     /// kind)` and `<prefix>_failed_text(language, reason)` for it.

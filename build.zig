@@ -430,6 +430,10 @@ pub fn build(b: *std.Build) void {
                 "both make the C name <prefix>_Note_hint",
         },
         .{
+            .name = "speech_field_cpp_word",
+            .@"error" = "error: speech.class: C or C++ reserves the word, so a field can't be called so",
+        },
+        .{
             .name = "shown_as_one_c_name",
             .@"error" = "error: the view as_Model and the view model type shown_as_one_c_name.Model " ++
                 "both make the C name <prefix>_shown_as_Model",
@@ -728,6 +732,32 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(options_tests).step);
 
+    // A machine whose words vary by the platform beside the language, and its header.
+    const speech_machine_file = b.path("test/speech_machine.zig");
+    const speech_h = headerOf(b, b.path("src"), "speech.h", speech_machine_file, &.{}, "sp");
+    const speech_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/speech_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "uim", .module = uim },
+                .{ .name = "speech_h", .module = b.addTranslateC(.{
+                    .root_source_file = speech_h,
+                    .target = target,
+                    .optimize = optimize,
+                }).createModule() },
+                .{ .name = "speech_machine", .module = b.createModule(.{
+                    .root_source_file = speech_machine_file,
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{.{ .name = "uim", .module = uim }},
+                }) },
+            },
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(speech_tests).step);
+
     // A machine whose header holds what the typed machine's doesn't: its shells compile it alone.
     const shapes_h = headerOf(b, b.path("src"), "shapes.h", b.path("test/header_machine.zig"), &.{}, "s");
 
@@ -739,6 +769,7 @@ pub fn build(b: *std.Build) void {
     shells.root_module.addIncludePath(typed_h.dirname());
     shells.root_module.addIncludePath(windowed_h.dirname());
     shells.root_module.addIncludePath(shapes_h.dirname());
+    shells.root_module.addIncludePath(speech_h.dirname());
     const warnings = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
     const c_flags = warnings ++ .{"-std=c99"};
     const cpp_flags = warnings ++ .{"-std=c++17"};
@@ -748,6 +779,8 @@ pub fn build(b: *std.Build) void {
     shells.root_module.addCSourceFile(.{ .file = b.path("test/header/windows.cpp"), .flags = &cpp_flags });
     shells.root_module.addCSourceFile(.{ .file = b.path("test/header/shapes.c"), .flags = &c_flags });
     shells.root_module.addCSourceFile(.{ .file = b.path("test/header/shapes.cpp"), .flags = &cpp_flags });
+    shells.root_module.addCSourceFile(.{ .file = b.path("test/header/speech.c"), .flags = &c_flags });
+    shells.root_module.addCSourceFile(.{ .file = b.path("test/header/speech.cpp"), .flags = &cpp_flags });
     test_step.dependOn(&shells.step);
 
     // The shelf of docs/getting-started.md over its C ABI: the header of its machine, its core as

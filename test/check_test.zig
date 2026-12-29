@@ -1307,6 +1307,106 @@ test "a text is a field of the texts, which give it in each language as UTF-8" {
     try expectFine(machine);
 }
 
+/// What the words vary by beside the language: the platform, and the speech of both.
+pub const Platform = enum { desktop, phone };
+pub const Speech = struct { language: Language, platform: Platform };
+
+/// Texts of every speech, whose German `open` on a phone is `german_phone`.
+fn SpokenTexts(comptime german_phone: []const u8) type {
+    return struct {
+        open: []const u8,
+
+        pub fn of(speech: Speech) @This() {
+            return switch (speech.language) {
+                .english => .{ .open = if (speech.platform == .phone) "Tap" else "Click" },
+                .german => .{ .open = if (speech.platform == .phone) german_phone else "Klicken" },
+            };
+        }
+    };
+}
+
+/// An enum whose text varies by the speech, wrong in German on a phone.
+pub const Gesture = enum {
+    open,
+
+    pub fn text(_: Gesture, speech: Speech) []const u8 {
+        return if (speech.language == .german and speech.platform == .phone) "\xff" else "Open";
+    }
+};
+
+test "a speech is the language and what else a word varies by, and every word is checked in each" {
+    comptime var machine = machineOf(&.{home(&.{})}, &.{});
+    machine.languages = Language;
+    machine.speech = Speech;
+    machine.core_failures = FailuresIn(Speech);
+    machine.texts = SpokenTexts("Tippen");
+    try expectFine(machine);
+    comptime std.debug.assert(uim.Compiled(machine).Speech == Speech);
+    comptime std.debug.assert(uim.Compiled(machine).Language == Language);
+
+    // Every value of the speech, the last field varying fastest, and each text checked in each.
+    const all = comptime uim.check.speeches(Speech);
+    try std.testing.expectEqual(4, all.len);
+    try std.testing.expectEqual(Speech{ .language = .english, .platform = .phone }, all[1]);
+    try std.testing.expectEqual(Speech{ .language = .german, .platform = .desktop }, all[2]);
+    machine.texts = SpokenTexts("\xff");
+    try expectProblem(machine, "texts.open: in german, phone: the text is not UTF-8");
+    machine.texts = TextsOf("Arbeite\u{2026}");
+    try expectProblem(
+        machine,
+        "texts.of: the texts of a speech are `pub fn of(speech: " ++ @typeName(Speech) ++ ") @This()`, " ++
+            "not a fn (" ++ @typeName(Language) ++ ") " ++ @typeName(TextsOf("Arbeite\u{2026}")),
+    );
+    machine.texts = SpokenTexts("Tippen");
+
+    // A word of a case and the core's failures take the speech.
+    comptime var gestures = withEnum(Gesture);
+    gestures.speech = Speech;
+    gestures.core_failures = FailuresIn(Speech);
+    try expectProblem(gestures, @typeName(Gesture) ++ ".text: of open in german, phone: the text is not UTF-8");
+    comptime var unspoken = machine;
+    unspoken.core_failures = FailuresIn(Language);
+    try expectProblem(
+        unspoken,
+        "core_failures.created: a word of the core's failures is `pub fn created(kind: " ++
+            "uim.abi.CreateFailureKind, speech: " ++ @typeName(Speech) ++ ") []const u8`, not a " ++
+            @typeName(@TypeOf(FailuresIn(Language).created)),
+    );
+
+    // The speech is a struct of the language first and then each enum the words vary by.
+    machine.speech = Platform;
+    try expectProblem(
+        machine,
+        "speech: the speech is a struct with a field per value a word varies by, not a " ++ @typeName(Platform),
+    );
+    machine.speech = struct { language: Language };
+    try expectProblem(
+        machine,
+        "speech: the speech holds the language and what else a word varies by; a machine whose words vary " ++
+            "by the language alone names its languages and no speech",
+    );
+    machine.speech = struct { platform: Platform, language: Language };
+    try expectProblem(
+        machine,
+        "speech: the first field of the speech is the language, `language: " ++ @typeName(Language) ++ "`",
+    );
+    machine.speech = struct { language: Language, size: u8 };
+    try expectProblem(machine, "speech.size: a value a word varies by is an enum, not a u8");
+    machine.speech = struct { language: Language, size: enum(u8) { small, _ } };
+    try expectProblem(
+        machine,
+        "speech.size: a value a word varies by is an exhaustive enum, not a non-exhaustive one",
+    );
+    machine.speech = struct { language: Language, size: enum {} };
+    try expectProblem(machine, "speech.size: a value a word varies by is an enum of one case at least");
+    machine.speech = struct { language: Language, value: Platform };
+    try expectProblem(
+        machine,
+        "speech.value: the header's words take each field as a parameter of its name, and `value` is a " ++
+            "word's own",
+    );
+}
+
 test "a word of an enum's case is a function of the case and the language, checked in each language" {
     // The text of an enum among the types that cross.
     try expectFine(withEnum(Said));

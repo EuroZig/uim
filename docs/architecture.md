@@ -747,7 +747,9 @@ window (`Runtime(M).One`).
     reads it (`translate-c`), and a shell in C and one in C++ compiled on it with every warning
     an error (`test/header/`), and on the header of a machine that holds what the first doesn't
     (`test/header_machine.zig`); the header of a machine that imports a module of the build's
-    options (`test/options_machine.zig`); on a machine of two kinds of windows
+    options (`test/options_machine.zig`); the header of a machine whose words vary by the
+    platform beside the language (`test/speech_machine.zig`), each word in each speech, and a
+    shell in C and one in C++ on it; on a machine of two kinds of windows
     (`test/windows_machine.zig`), a session through its header: a start in no window, windows
     that wait before their first view, an app's action sent with no window, a blocking call in one window while
     another takes actions, a close that waits, the params of a window, which came to the front
@@ -2907,7 +2909,13 @@ static inline const char *app_failed_text(app_Language language, app_failed_reas
   failures in `core_failures`, and gets `app_create_failure_text(language, kind)`, its sentence
   for why `app_create` made no core, and `app_failed_text(language, reason)`, its sentence for
   why the session failed, each a `switch` per language over the library's enum, `NULL` for a
-  value that is no case or no language, read with no core. A literal holds printable ASCII as it is,
+  value that is no case or no language, read with no core. A machine whose words vary by more
+  than the language names a `speech`, a struct of the language and an enum per other value, and
+  then every word is written once per value of it, each case of a field with each of the others,
+  the header has the enum of each field, and every function of a word takes the fields in their
+  order where it took the language, `app_text(language, platform, id)`, and switches over
+  `app_speech(language, platform)`, the index of the speech, `-1` for a value that is no case.
+  A literal holds printable ASCII as it is,
   escapes `"`, `\` and `?` (no trigraph), writes a newline as `\n` and every other byte, UTF-8
   among them, as a three-digit octal escape, which can't run into the character after it, as a
   hex escape can. A text with values in it is

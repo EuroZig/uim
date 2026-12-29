@@ -51,6 +51,7 @@ pub const machine: uim.Machine = .{
     .notifications = &.{ … }, // the type of the data of each kind of notify
     .forms = &.{ … }, // the type of the fields of each form
     .languages = Language, // the languages the app speaks, an enum
+    .speech = Speech, // what the words vary by beside the language, a struct of enums
     .core_failures = CoreFailures, // why the core can't be made and why it failed, in each language
     .texts = Texts, // the app's constant words, with their table in each language
     .windows = &.{ … }, // the kinds of windows, each with its params, its state and its start
@@ -139,6 +140,8 @@ pub const M = uim.Compiled(machine);
   its core from them (architecture.md, section 5.2)
 - `languages` (optional): The languages the app speaks, an enum, which a machine with texts or
   words names (section 1.3)
+- `speech` (optional): What the words vary by beside the language, a struct of the language
+  and an enum per other value, which every word takes in place of the language (section 1.3)
 - `core_failures` (with `languages`): The app's sentences for why its core could not be made
   and why its session failed, in each language (section 1.3)
 - `texts` (optional): The type of the app's words that never change, a field each, with their
@@ -338,6 +341,40 @@ pub const SortOrder = enum {
   which a shell reads with no core. The `text` of the one and the `cause` of the other stay the
   sentences for a log. A machine with no language has neither function, and its shell shows
   `text` and `cause`.
+- **Words that vary by more than the language** take a `speech` in its place: a struct whose
+  first field is the language and each other field an enum of what else a word varies by, as
+  what a person does on the platform the app runs on:
+
+  ```zig
+  pub const Platform = enum { desktop, phone };
+  pub const Speech = struct { language: Language, platform: Platform };
+
+  pub const Texts = struct {
+      open: []const u8,
+
+      pub fn of(speech: Speech) Texts {
+          return switch (speech.language) {
+              .english => .{ .open = if (speech.platform == .phone) "Tap to open" else "Click to open" },
+              .german => .{ .open = if (speech.platform == .phone) "Zum Öffnen tippen" else "Zum Öffnen klicken" },
+          };
+      }
+  };
+  ```
+
+  A machine names it beside its languages, `.languages = Language, .speech = Speech`. Then the
+  texts' `of`, every word of a case and of a field, and `created` and `failed` take a
+  `speech: Speech` where they took the language, and `M.Speech` is the struct, the enum of the
+  languages where a machine names no speech. Each word is checked in every value of the speech,
+  every case of each field with every case of the others, which `uim.check.speeches(Speech)`
+  lists, and the header holds a table of each. The header has each enum of the speech, as it has
+  the languages, and each of its words takes the fields in their order where it took the
+  language: `<p>_text(language, platform, id)`, `<p>_<Enum>_text(language, platform, value)`,
+  `<p>_<Form>_label(language, platform, field)` and `<p>_failed_text(language, platform,
+  reason)`, each `NULL` for a value that is no case of a field. `<p>_speech(language, platform)`
+  is the index of a speech in that list, which the words switch over, and `-1` for a value that
+  is no case. A field is called as C can call a parameter, and none `text`, `value`, `tag` or
+  `field`, the names of a word's own parameter. A machine whose words vary by the language
+  alone names no speech, and its words and its header take the language.
 - **A text with values in it** is a function of the app core, and a view model carries its
   result: the header has no template, and a shell substitutes nothing.
 - **What a call in flight is doing** is the `doing` of its entry in the event's `running`,
@@ -2501,6 +2538,12 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
   `[]const u8`, or a case's text, or another word of it, is not UTF-8 or holds a zero byte in
   a language (section 1.3), such as `Area.help: of trash in german: the text holds a zero
   byte, which ends a C string`.
+- `speech` is not a struct of two fields at least, its first is not `language` of the
+  machine's languages, another is not an exhaustive enum of a case at least, or is called as C
+  can't call a parameter or as a word's own parameter is; in a machine with a speech, each of
+  the above takes the `Speech` where it takes the `Language`, and a text or a word is checked
+  in each value of it, such as `texts.open: in german, phone: the text is not UTF-8`
+  (section 1.3).
 - The `label` of a form's fields type is not `fn (std.meta.FieldEnum(F), Language) []const u8`,
   a function of the field alone returns a `[]const u8`, or the label of a field is empty, is
   not UTF-8 or holds a zero byte in a language, or another word of a field is not UTF-8 or

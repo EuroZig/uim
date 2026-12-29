@@ -142,7 +142,7 @@ pub fn writeDocumented(comptime M: type, prefix: []const u8, docs: ?*const Docs,
         if (fields.len != 0) {
             const takes = comptime takes: {
                 var out: []const u8 = "_error, $p_" ++ form ++ "_hint";
-                for (check.fieldWordsOf(f.type, d.languages)) |word| out = out ++ ", $p_" ++ form ++ "_" ++ ident(word);
+                for (check.fieldWordsOf(f.type, M.Speech)) |word| out = out ++ ", $p_" ++ form ++ "_" ++ ident(word);
                 break :takes out ++ " take. */\n";
             };
             try h.fixed("/* The fields of the form " ++ @tagName(f.name) ++ ": what $p_" ++ form ++ takes ++
@@ -538,15 +538,16 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
                 " *)window->params : NULL;\n}\n\n",
         );
     }
-    const L = d.languages;
-    const language = comptime if (@typeInfo(L).@"enum".field_names.len != 0) cName(S, L) else "";
+    const Speech = Said(S, M.Speech);
     const text_names = comptime @typeInfo(d.texts).@"struct".field_names;
+    try Speech.writeIndex(h);
     if (text_names.len != 0) {
-        try h.fixed("/* A text of the app in a language, or NULL for a value that is no text or no language. */\n" ++
-            "static inline const char *$p_text($p_" ++ language ++ " language, $p_text_id text) {\n");
-        inline for (@typeInfo(L).@"enum".field_names) |case| {
-            const table = comptime d.texts.of(@field(L, case));
-            try h.fixed("    static const char *const in_" ++ comptime ident(case) ++ "[] = {\n");
+        try h.fixed("/* A text of the app in a " ++ Speech.what ++ ", or NULL for a value that is no text or no " ++
+            Speech.what ++ ". */\n" ++
+            "static inline const char *$p_text(" ++ Speech.params ++ ", $p_text_id text) {\n");
+        inline for (Speech.speeches, 0..) |in, i| {
+            const table = comptime d.texts.of(in);
+            try h.fixed("    static const char *const in_" ++ comptime Speech.table(i) ++ "[] = {\n");
             inline for (text_names) |name| {
                 try h.w.writeAll("        ");
                 try stringLiteral(@field(table, name), h.w);
@@ -555,30 +556,28 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
             try h.w.writeAll("    };\n");
         }
         try h.fixed(std.fmt.comptimePrint("    if ((size_t)text >= {d}) return NULL;\n", .{text_names.len}) ++
-            "    switch (language) {\n");
-        inline for (@typeInfo(L).@"enum".field_names) |case|
-            try h.fixed(comptime "    case $P_" ++ language ++ "_" ++ ident(case) ++ ": return in_" ++
-                ident(case) ++ "[text];\n");
+            "    switch (" ++ Speech.selector ++ ") {\n");
+        inline for (0..Speech.speeches.len) |i|
+            try h.fixed(comptime "    case " ++ Speech.label(i) ++ ": return in_" ++ Speech.table(i) ++ "[text];\n");
         try h.w.writeAll("    default: return NULL;\n    }\n}\n\n");
     }
-    inline for (comptime textEnums(typesOf(M).enums ++ typesOf(M).structs, L)) |E| {
+    inline for (comptime textEnums(typesOf(M).enums ++ typesOf(M).structs, M.Speech)) |E| {
         const name = comptime cName(S, E);
         // A union's words are those of its case, and each function takes the tag.
         const Tag = if (@typeInfo(E) == .@"union") std.meta.Tag(E) else E;
         const arg = if (Tag == E) "value" else "tag";
         const param = if (Tag == E) "$p_" ++ name ++ " value" else "$p_" ++ name ++ "_tag tag";
-        inline for (comptime check.wordsOf(E, L)) |word| {
+        inline for (comptime check.wordsOf(E, M.Speech)) |word| {
             try h.doc("", @typeName(E) ++ "." ++ word);
-            try h.fixed("/* The " ++ word ++ " of a case of " ++ name ++ " in a language, or NULL for a " ++ arg ++
-                " that is no case and for no language. */\n" ++
-                "static inline const char *$p_" ++ name ++ "_" ++ comptime ident(word) ++ "($p_" ++ language ++
-                " language, " ++ param ++ ") {\n    switch (language) {\n");
-            inline for (@typeInfo(L).@"enum".field_names) |in| {
-                try h.fixed("    case $P_" ++ language ++ "_" ++ comptime ident(in) ++ ":\n        switch (" ++
-                    arg ++ ") {\n");
+            try h.fixed("/* The " ++ word ++ " of a case of " ++ name ++ " in a " ++ Speech.what ++
+                ", or NULL for a " ++ arg ++ " that is no case and for no " ++ Speech.what ++ ". */\n" ++
+                "static inline const char *$p_" ++ name ++ "_" ++ comptime ident(word) ++ "(" ++ Speech.params ++
+                ", " ++ param ++ ") {\n    switch (" ++ Speech.selector ++ ") {\n");
+            inline for (Speech.speeches, 0..) |in, i| {
+                try h.fixed("    case " ++ comptime Speech.label(i) ++ ":\n        switch (" ++ arg ++ ") {\n");
                 inline for (@typeInfo(Tag).@"enum".field_names) |case| {
                     try h.fixed("        case $P_" ++ name ++ "_" ++ comptime ident(case) ++ ": return ");
-                    try stringLiteral(comptime @field(E, word)(@field(Tag, case), @field(L, in)), h.w);
+                    try stringLiteral(comptime @field(E, word)(@field(Tag, case), in), h.w);
                     try h.w.writeAll(";\n");
                 }
                 try h.w.writeAll("        default: return NULL;\n        }\n");
@@ -587,13 +586,15 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
         }
     }
     if (d.core_failures) |W| {
-        try h.fixed("/* Why $p_create made no core, in a language: the app's sentence for `why->kind`, or NULL\n" ++
-            " * for a value that is no kind and for no language. */\n");
-        try coreFailureWord(h, W, L, language, abi.CreateFailureKind, "created", "create_failure_text", //
+        try h.fixed("/* Why $p_create made no core, in a " ++ Speech.what ++
+            ": the app's sentence for `why->kind`, or NULL\n * for a value that is no kind and for no " ++
+            Speech.what ++ ". */\n");
+        try coreFailureWord(h, W, Speech, abi.CreateFailureKind, "created", "create_failure_text", //
             "create_failure_kind", "CREATE_FAILURE");
-        try h.fixed("/* Why the session failed, in a language: the app's sentence for the reason of a\n" ++
-            " * $p_failed, or NULL for a value that is no reason and for no language. */\n");
-        try coreFailureWord(h, W, L, language, rt_mod.Failed.Reason, "failed", "failed_text", //
+        try h.fixed("/* Why the session failed, in a " ++ Speech.what ++
+            ": the app's sentence for the reason of a\n * $p_failed, or NULL for a value that is no reason and " ++
+            "for no " ++ Speech.what ++ ". */\n");
+        try coreFailureWord(h, W, Speech, rt_mod.Failed.Reason, "failed", "failed_text", //
             "failed_reason", "FAILED");
     }
     inline for (d.views) |v| {
@@ -646,19 +647,20 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
                 "        ? form->" ++ note ++ "s[field] : NULL;\n}\n\n");
         };
         const Field = std.meta.FieldEnum(f.type);
-        const words = comptime check.fieldWordsOf(f.type, L);
+        const words = comptime check.fieldWordsOf(f.type, M.Speech);
         if (@typeInfo(f.type).@"struct".field_names.len != 0) inline for (words) |word| {
             try h.doc("", @typeName(f.type) ++ "." ++ word);
             try h.fixed("/* The " ++ word ++ " of a field of the form " ++ @tagName(f.name) ++
-                " in a language, or NULL for a field that is none and for no language. */\n" ++
+                " in a " ++ Speech.what ++ ", or NULL for a field that is none and for no " ++ Speech.what ++
+                ". */\n" ++
                 "static inline const char *$p_" ++ name ++ "_" ++ comptime ident(word) ++
-                "($p_" ++ language ++ " language, $p_" ++ name ++ "_field field) {\n" ++
-                "    switch (language) {\n");
-            inline for (@typeInfo(L).@"enum".field_names) |in| {
-                try h.fixed("    case $P_" ++ language ++ "_" ++ comptime ident(in) ++ ":\n        switch (field) {\n");
+                "(" ++ Speech.params ++ ", $p_" ++ name ++ "_field field) {\n" ++
+                "    switch (" ++ Speech.selector ++ ") {\n");
+            inline for (Speech.speeches, 0..) |in, i| {
+                try h.fixed("    case " ++ comptime Speech.label(i) ++ ":\n        switch (field) {\n");
                 inline for (@typeInfo(f.type).@"struct".field_names) |field| {
                     try h.fixed("        case $P_" ++ name ++ "_" ++ comptime ident(field) ++ ": return ");
-                    try stringLiteral(comptime @field(f.type, word)(@field(Field, field), @field(L, in)), h.w);
+                    try stringLiteral(comptime @field(f.type, word)(@field(Field, field), in), h.w);
                     try h.w.writeAll(";\n");
                 }
                 try h.w.writeAll("        default: return NULL;\n        }\n");
@@ -830,27 +832,96 @@ fn postedBy(comptime d: anytype, comptime kind: anytype) ?[]const u8 {
     return null;
 }
 
+/// How the header's words take the speech `Sp` (`check.SpeechOf`) of a machine whose settings
+/// are `S`: a language, `$p_Language language`, switched over by its cases, or a struct of the
+/// language and what else the words vary by, each field a parameter of its name, switched over
+/// by the index `$p_speech` gives.
+fn Said(comptime S: type, comptime Sp: type) type {
+    return struct {
+        const speeches = check.speeches(Sp);
+        const of_struct = @typeInfo(Sp) == .@"struct";
+        const names: []const []const u8 = if (of_struct) @typeInfo(Sp).@"struct".field_names else &.{"language"};
+        const types: []const type = if (of_struct) @typeInfo(Sp).@"struct".field_types else &.{Sp};
+        /// What a word is said in, as a comment names it.
+        const what = if (of_struct) "speech" else "language";
+
+        /// The parameters of a word, before its own: `$p_Language language, $p_Platform platform`.
+        const params = params: {
+            var out: []const u8 = "";
+            for (names, types, 0..) |name, T, i|
+                out = out ++ (if (i == 0) "" else ", ") ++ "$p_" ++ cNameOf(T) ++ " " ++ name;
+            break :params out;
+        };
+        /// What a word switches over to find its speech.
+        const selector = if (of_struct) "$p_speech(" ++ arguments ++ ")" else "language";
+        const arguments = arguments: {
+            var out: []const u8 = "";
+            for (names, 0..) |name, i| out = out ++ (if (i == 0) "" else ", ") ++ name;
+            break :arguments out;
+        };
+
+        fn cNameOf(comptime T: type) []const u8 {
+            return if (@typeInfo(T).@"enum".field_names.len != 0) cName(S, T) else "";
+        }
+
+        /// The label of the case of the speech at `i` in the switch over `selector`.
+        fn label(comptime i: usize) []const u8 {
+            if (of_struct) return std.fmt.comptimePrint("{d}", .{i});
+            return "$P_" ++ cNameOf(Sp) ++ "_" ++ ident(@tagName(speeches[i]));
+        }
+
+        /// The name of the speech at `i`, `english` or `english_phone`, for a table of it.
+        fn table(comptime i: usize) []const u8 {
+            if (!of_struct) return ident(@tagName(speeches[i]));
+            var out: []const u8 = "";
+            for (names, 0..) |field, at|
+                out = out ++ (if (at == 0) "" else "_") ++ ident(@tagName(@field(speeches[i], field)));
+            return out;
+        }
+
+        /// Writes `$p_speech`, the index of a speech among `speeches`, where the speech is a
+        /// struct; nothing for a language.
+        fn writeIndex(h: Header) Writer.Error!void {
+            if (!of_struct) return;
+            try h.fixed("/* The index of a speech, what a word is said in: its language and each value a word\n" ++
+                " * varies by beside it, which each word of the app takes in this order; -1 for a value\n" ++
+                " * that is no case. */\n" ++
+                "static inline int $p_speech(" ++ params ++ ") {\n    int at;\n");
+            inline for (names, types, 0..) |field, T, i| {
+                const cases = @typeInfo(T).@"enum".field_names;
+                const before = comptime if (i == 0) "" else std.fmt.comptimePrint("at * {d} + ", .{cases.len});
+                try h.fixed("    switch (" ++ field ++ ") {\n");
+                inline for (cases, 0..) |c, n| try h.fixed(std.fmt.comptimePrint(
+                    "    case $P_{s}_{s}: at = {s}{d}; break;\n",
+                    .{ cNameOf(T), ident(c), before, n },
+                ));
+                try h.w.writeAll("    default: return -1;\n    }\n");
+            }
+            try h.w.writeAll("    return at;\n}\n\n");
+        }
+    };
+}
+
 /// Writes `$p_<function>(language, value)`, the word `name` of the core's failures `W` for each
 /// case of the library's enum `E`, whose C type is `$p_<c_enum>` and whose cases are
-/// `$P_<c_case>_<CASE>`, in each of the languages `L`, as the words of an enum are written.
+/// `$P_<c_case>_<CASE>`, in each speech of `Said`, as the words of an enum are written.
 fn coreFailureWord(
     h: Header,
     comptime W: type,
-    comptime L: type,
-    comptime language: []const u8,
+    comptime Speech: type,
     comptime E: type,
     comptime name: []const u8,
     comptime function: []const u8,
     comptime c_enum: []const u8,
     comptime c_case: []const u8,
 ) Writer.Error!void {
-    try h.fixed("static inline const char *$p_" ++ function ++ "($p_" ++ language ++ " language, $p_" ++ c_enum ++
-        " value) {\n    switch (language) {\n");
-    inline for (@typeInfo(L).@"enum".field_names) |in| {
-        try h.fixed("    case $P_" ++ language ++ "_" ++ comptime ident(in) ++ ":\n        switch (value) {\n");
+    try h.fixed("static inline const char *$p_" ++ function ++ "(" ++ Speech.params ++ ", $p_" ++ c_enum ++
+        " value) {\n    switch (" ++ Speech.selector ++ ") {\n");
+    inline for (Speech.speeches, 0..) |in, i| {
+        try h.fixed("    case " ++ comptime Speech.label(i) ++ ":\n        switch (value) {\n");
         inline for (@typeInfo(E).@"enum".field_names) |case| {
             try h.fixed("        case $P_" ++ c_case ++ "_" ++ comptime upperOf(case) ++ ": return ");
-            try stringLiteral(comptime @field(W, name)(@field(E, case), @field(L, in)), h.w);
+            try stringLiteral(comptime @field(W, name)(@field(E, case), in), h.w);
             try h.w.writeAll(";\n");
         }
         try h.w.writeAll("        default: return NULL;\n        }\n");
@@ -858,10 +929,10 @@ fn coreFailureWord(
     try h.w.writeAll("    default: return NULL;\n    }\n}\n\n");
 }
 
-/// The enums and the unions of `types` that declare a word in the languages `L`.
-fn textEnums(comptime types: []const type, comptime L: type) []const type {
+/// The enums and the unions of `types` that declare a word in the speech `Speech`.
+fn textEnums(comptime types: []const type, comptime Speech: type) []const type {
     var out: []const type = &.{};
-    for (types) |E| if (@typeInfo(E) != .@"struct" and check.wordsOf(E, L).len != 0) {
+    for (types) |E| if (@typeInfo(E) != .@"struct" and check.wordsOf(E, Speech).len != 0) {
         out = out ++ .{E};
     };
     return out;
@@ -1203,8 +1274,10 @@ fn typesOf(comptime M: type) Types {
     var types: Types = .{ .enums = &.{}, .structs = &.{} };
     var seen: []const type = &.{};
     for (M.crossing) |c| visit(c.T, &types, &seen);
-    // The languages, which a text and a word take, whether or not a value of them crosses.
+    // The languages, and each value of the speech beside them, which a text and a word take,
+    // whether or not a value of them crosses.
     if (@typeInfo(M.Language).@"enum".field_names.len != 0) visit(M.Language, &types, &seen);
+    if (M.definition.speech) |Speech| for (@typeInfo(Speech).@"struct".field_types) |E| visit(E, &types, &seen);
     return types;
 }
 
@@ -1301,7 +1374,13 @@ fn checkNames(comptime M: type, comptime types: Types) void {
         lower.add("create_failure_text", "the words of the core's failures");
         lower.add("failed_text", "the words of the core's failures");
     }
-    const L = d.languages;
+    const L = M.Speech;
+    if (@typeInfo(L) == .@"struct") {
+        lower.add("speech", "the index of a speech");
+        // Each field of the speech is a parameter of every word.
+        for (@typeInfo(L).@"struct".field_names) |name| if (cabi.nameRefusal(name)) |why|
+            @compileError("speech." ++ name ++ ": " ++ why);
+    }
     for (types.enums) |T| {
         lower.add(cName(S, T), "the type " ++ @typeName(T));
         for (check.wordsOf(T, L)) |word|
