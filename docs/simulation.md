@@ -170,7 +170,10 @@ The hooks a world may declare, each typed per effect, error or source as an app 
   (`job.request.subject`), whether the executor was told to stop (`job.told_to_stop`) and the
   world, and nothing else, as a host's executor does: not the rest of the call, not the runtime,
   not the app core. It fails the effect with `return job.fail(err, cause)`; any other error is the
-  error `Internal` of the effect. What it returns is allocated in `arena`.
+  error `Internal` of the effect. It reports progress of the effect with `job.progress(data)`, as
+  an executor does through a host's job: the runtime receives each report before the outcome, and
+  a history keeps it as a message, which a replay sends again. What it returns is allocated in
+  `arena`.
 - **`fail(arena, comptime err: M.DataError, request) !?M.DataOf(err)`**, required where an error of
   `error_data` is one an executor fails with: the data of that error for the effect `request`
   waits for, or null where an executor couldn't fail with it now. An error without data needs

@@ -2177,6 +2177,25 @@ pub fn Simulation(comptime M: type) type {
             /// The end a session aims the effect at, and the end the world says it gave: each a
             /// case of the world's `Aim`, by its number (`aimedAt`, `endAs`).
             aiming: Aiming = .{},
+            /// Takes what `progress` reports: null where nothing does.
+            reporter: ?Reporter = null,
+
+            /// Takes the progress a job reports: the host's job of the effect, where an executor
+            /// of the host's runs it, or the session that plays the shell, which reports it to
+            /// the host as a shell does.
+            pub const Reporter = struct {
+                ptr: *anyopaque,
+                progress: *const fn (ptr: *anyopaque, data: M.Progress) void,
+            };
+
+            /// Reports progress: the case of the job's effect, as `Job.progress` of a host's
+            /// does. The runtime receives it before the outcome `execute` returns, as the
+            /// effect's. Where nothing takes it, in a replay, which replays the report from its
+            /// history, and in `left`, it goes nowhere.
+            pub fn progress(job: *Job, data: M.Progress) void {
+                const reporter = job.reporter orelse return;
+                reporter.progress(reporter.ptr, data);
+            }
 
             /// The case of the world's `Aim` the session aims the effect at, null for none: the
             /// world gives that end where it can, as by its own coin.
@@ -2283,7 +2302,7 @@ pub fn Simulation(comptime M: type) type {
             }
 
             pub const VTable = struct {
-                execute: *const fn (Allocator, *anyopaque, *const Request, bool, *Aiming) anyerror!Outcome,
+                execute: *const fn (Allocator, *anyopaque, *Job) anyerror!Outcome,
                 candidates: *const fn (
                     Allocator,
                     *anyopaque,
@@ -2316,12 +2335,13 @@ pub fn Simulation(comptime M: type) type {
             /// It declares, where the machine needs them:
             /// - `execute(arena, comptime effect, job: *Job) !M.ResultOf(effect)`: the executor
             ///   of one effect, which `job.request.effect` holds with its request. It runs when
-            ///   the effect finishes, which may be many messages after it was asked for, and
-            ///   fails it with `job.fail`. Required if an effect has a result type; without it,
-            ///   an effect without one ends with no result. It reads the effect's request
-            ///   (`job.request.effect`), the call's subject (`job.request.subject`), whether it was
-            ///   told to stop (`job.told_to_stop`) and the world,
-            ///   and nothing else, as a host's executor does: not the rest of the call, not the
+            ///   the effect finishes, which may be many messages after it was asked for, fails it
+            ///   with `job.fail`, and reports progress of it with `job.progress`, which the
+            ///   runtime receives before the outcome, as a host's executor does. Required if an
+            ///   effect has a result type; without it, an effect without one ends with no result.
+            ///   It reads the effect's request (`job.request.effect`), the call's subject
+            ///   (`job.request.subject`), whether it was told to stop (`job.told_to_stop`) and the
+            ///   world, and nothing else, as a host's executor does: not the rest of the call, not the
             ///   runtime and not the app core. In a hosted session (`simulateHosted`) it runs on
             ///   a thread of the host's, while the core thread runs the runtime and the app core,
             ///   or on the core thread where the session runs the effect as the shell, before the
@@ -2455,22 +2475,14 @@ pub fn Simulation(comptime M: type) type {
                     fn self(p: *anyopaque) *T {
                         return @ptrCast(@alignCast(p));
                     }
-                    fn execute(
-                        a: Allocator,
-                        p: *anyopaque,
-                        request: *const Request,
-                        told: bool,
-                        aiming: *Aiming,
-                    ) anyerror!Outcome {
+                    fn execute(a: Allocator, p: *anyopaque, job: *Job) anyerror!Outcome {
                         if (comptime !has_effects) unreachable;
-                        switch (request.waitsFor().?) {
+                        switch (job.request.waitsFor().?) {
                             inline else => |effect| {
                                 const name = @tagName(effect);
                                 if (comptime !@hasDecl(T, "execute"))
                                     return .{ .result = @unionInit(M.Result, name, {}) };
-                                var job: Job = .{ .request = request, .told_to_stop = told, .aiming = aiming.* };
-                                defer aiming.ended_as = job.aiming.ended_as;
-                                const result: M.ResultOf(effect) = self(p).execute(a, effect, &job) catch |e| {
+                                const result: M.ResultOf(effect) = self(p).execute(a, effect, job) catch |e| {
                                     const reported: anyerror = e;
                                     if (reported == error.OpFailed) if (job.failure) |f| return .{ .failure = f };
                                     return e;
@@ -7803,13 +7815,18 @@ pub fn Simulation(comptime M: type) type {
                 const effect = request.waitsFor().?;
                 const caller: Caller = .{ .op = request.call.op, .task = request.call.task != null };
                 var aiming: Aiming = .{ .aim = aim };
+                // What the world reports of its progress the session reports as the shell, before
+                // the outcome.
+                var shell: ShellProgress = .{ .session = s, .id = id, .step = request.step };
                 const outcome = executeHosted(sim.world, a, .{
                     .id = id,
                     .step = request.step,
                     .effect = request.effect.?,
                     .subject = request.subject,
                     .told = told,
+                    .reporter = .{ .ptr = &shell, .progress = ShellProgress.report },
                 }, &aiming);
+                if (shell.failed) |e| return e;
                 try s.record(.{ .execute = .{
                     .id = id,
                     .step = request.step,
@@ -7833,6 +7850,31 @@ pub fn Simulation(comptime M: type) type {
                 try s.report(request, outcome, what);
                 return aiming;
             }
+
+            /// Takes the progress the world's `execute` reports of an effect the session runs as
+            /// the shell, at `step` of the call `id`: the session reports it to the host, as a
+            /// shell does. `failed` is the first error of the session's in reporting it.
+            const ShellProgress = struct {
+                session: *Session,
+                id: u64,
+                step: u32,
+                failed: ?Err = null,
+
+                fn report(ptr: *anyopaque, data: M.Progress) void {
+                    const r: *ShellProgress = @ptrCast(@alignCast(ptr));
+                    if (r.failed != null) return;
+                    r.queued(data) catch |e| {
+                        r.failed = e;
+                    };
+                }
+
+                fn queued(r: *ShellProgress, data: M.Progress) Err!void {
+                    const s = r.session;
+                    const what = try s.sim.scratch.allocator().print("progress #{d}, as the shell", .{r.id});
+                    const input: Rt.Input = .{ .progress = .{ .id = r.id, .step = r.step, .data = data } };
+                    _ = try s.queue(input, .{ .expect = .any, .what = what });
+                }
+            };
 
             /// The session reports `outcome` of the effect `request` waits for to the host, as
             /// the shell: the effect is answered, and its step is one a report can be late for
@@ -8615,12 +8657,14 @@ pub fn Simulation(comptime M: type) type {
                 // effect ended, before the host handed it to its executor (`ledHosted`).
                 const caller: ?Caller = if (sim.tally.asked.get(key)) |asked| asked.caller else null;
                 var aiming: Aiming = .{ .aim = if (caller) |c| sim.aimFor(c, job.effect, job.id, job.step) else null };
+                // What the world reports of its progress is the host's job's, as an executor's is.
                 const outcome = executeHosted(sim.world, job.arena, .{
                     .id = job.id,
                     .step = job.step,
                     .effect = job.payload,
                     .subject = job.subject,
                     .told = told,
+                    .reporter = .{ .ptr = job, .progress = reportOfJob },
                 }, &aiming);
                 try s.record(.{ .execute = .{
                     .id = job.id,
@@ -8636,6 +8680,13 @@ pub fn Simulation(comptime M: type) type {
                 return outcome;
             }
 
+            /// The world's `execute`, run by an executor of the host's, reports progress: its
+            /// job reports it to the host, which the history records as the runtime receives it.
+            fn reportOfJob(ptr: *anyopaque, data: M.Progress) void {
+                const job: *Host.Job = @ptrCast(@alignCast(ptr));
+                job.progress(data);
+            }
+
             /// An executor of the host's is told to stop: it goes on to the end.
             fn cancelJob(_: *anyopaque, _: *Host.Job) void {}
 
@@ -8645,7 +8696,8 @@ pub fn Simulation(comptime M: type) type {
         /// The world's `execute` of the effect `effect` at `step` of the call `id`, as an
         /// executor runs it: with the effect's request, the call's subject and whether it was
         /// told to stop, and the rest of the call blank, aimed as `aiming` says, where the world
-        /// says how it ended. An error is the error `Internal`.
+        /// says how it ended, and what it reports of its progress goes to `x.reporter`. An error
+        /// is the error `Internal`.
         fn executeHosted(world: World, arena: Allocator, x: Executed, aiming: *Aiming) Outcome {
             if (comptime !has_effects) unreachable;
             var call = typed.blank(Rt.OpCall);
@@ -8658,13 +8710,23 @@ pub fn Simulation(comptime M: type) type {
                 .effect = x.effect,
                 .step = x.step,
             };
-            return world.vtable.execute(arena, world.ptr, &request, x.told, aiming) catch |e|
+            var job: Job = .{ .request = &request, .told_to_stop = x.told, .aiming = aiming.*, .reporter = x.reporter };
+            defer aiming.ended_as = job.aiming.ended_as;
+            return world.vtable.execute(arena, world.ptr, &job) catch |e|
                 .{ .failure = .{ .name = .Internal, .cause = @errorName(e) } };
         }
 
         /// The effect `effect` at `step` of the call `id`, with the call's subject, told to stop
-        /// or not, as `executeHosted` runs it.
-        const Executed = struct { id: u64, step: u32, effect: M.Request, subject: ?M.Subject, told: bool };
+        /// or not, as `executeHosted` runs it, and what takes its progress: none in a replay,
+        /// whose history holds each report as a message.
+        const Executed = struct {
+            id: u64,
+            step: u32,
+            effect: M.Request,
+            subject: ?M.Subject,
+            told: bool,
+            reporter: ?Job.Reporter = null,
+        };
 
         /// What a hosted session holds of the answer to a message of its own, `ev`, where no
         /// other event came between: the answer `sent.expect` says.

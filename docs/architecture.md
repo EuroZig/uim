@@ -661,6 +661,8 @@ window (`Runtime(M).One`).
     out), `test/scripts_test.zig` (the steps of a session named by what they are),
     `test/asks_end_test.zig` (a session that ends with a question open),
     `test/hosted_once_more_test.zig` (a task that runs once more, through a host),
+    `test/world_progress_test.zig` (a world's report of progress of an effect it runs, from an
+    executor and from the shell, and its history replayed),
     `test/app_given_sim_test.zig` (the condition of an app action, answered in no window),
     `test/open_with_test.zig` (the windows calls in no window found, opened or brought forward
     and gone on in), `test/over_test.zig` (what the target of an `.over` shows over its view),
@@ -877,6 +879,14 @@ notebook, or a menu-bar action used while a context menu is open.
   A session through a host hands it what the host's job said as the executor began, or what
   the host told the session of an effect it runs as the shell, and its history keeps it, so a
   replay hands the same.
+- **A job's progress.** The world's `execute` reports progress of the effect it runs with
+  `job.progress(data)`, the case of the effect, as an executor reports it through a host's job,
+  so a world and an executor are written alike. Run by an executor of the host's, the report is
+  that executor's job's; run by the session as the shell, the session reports it to the host as
+  a shell does. Either way the runtime receives it before the outcome `execute` returns, as the
+  effect's, and the app core's `onProgress` hears it. The history keeps it as the message the
+  runtime received, so a replay sends it as it sends every message, and what `execute`, run
+  again there, reports goes nowhere; so does a report in `left`.
 - **Time.** The simulator has no time of its own. The world is asked what a run of an interval
   posts whose kind carries a time, a `uim.Instant`, as it is asked for any source, so the time
   is the world's: it moves it as a wall clock moves, forward and now and then back, keeps it
