@@ -87,7 +87,7 @@ pub fn write(comptime M: type, prefix: []const u8, w: *Writer) Writer.Error!void
 /// field, enum, case and word of a case whose doc comment `docs` holds by
 /// the name Zig gives it (docs.zig).
 pub fn writeDocumented(comptime M: type, prefix: []const u8, docs: ?*const Docs, w: *Writer) Writer.Error!void {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     @setEvalBranchQuota(100_000_000);
     comptime cabi.requireNames(M.crossing);
     const types = comptime typesOf(M);
@@ -467,7 +467,7 @@ const Header = struct {
 
 /// The functions of the header that are written for the machine at hand.
 fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     const d = M.definition;
     try h.fixed(
         \\
@@ -597,9 +597,9 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
         try coreFailureWord(h, W, Speech, rt_mod.Failed.Reason, "failed", "failed_text", //
             "failed_reason", "FAILED");
     }
-    inline for (d.views) |v| {
+    inline for (d.views, M.view_models) |v, model| {
         const name = comptime ident(@tagName(v.name));
-        if (comptime pointer(S, v.view_model)) |P| try h.fixed(
+        if (comptime pointer(S, model)) |P| try h.fixed(
             "/* The view model of an open view, if it is " ++ @tagName(v.name) ++ ", or NULL. */\n" ++
                 "static inline const " ++ P ++ " *$p_model_" ++ name ++ "(const $p_open_view *open) {\n" ++
                 "    return open && open->view_id == $P_VIEW_" ++ name ++ " ? (const " ++ P ++
@@ -620,7 +620,7 @@ fn typedFunctions(comptime M: type, h: Header) Writer.Error!void {
                 "    return $p_view_params_" ++ name ++ "($p_find_view(window, $P_VIEW_" ++ name ++ "));\n}\n\n",
         );
     }
-    inline for (comptime viewModelTypes(S, d)) |T| try h.fixed(comptime shownAs(S, d, T));
+    inline for (comptime viewModelTypes(M)) |T| try h.fixed(comptime shownAs(M, T));
     if (comptime pointer(S, d.app_error_model)) |P| try h.fixed(
         "/* The model of the app's error that no window shows, of a shown event, or NULL where\n" ++
             " * there is no app's error and for NULL. */\n" ++
@@ -1008,7 +1008,7 @@ const IdKind = enum {
 fn idsOfKind(comptime S: type, comptime M: type, comptime kind: IdKind) []const Id {
     return switch (kind) {
         .window_kind => noted(S, compile.tagNames(M.WindowKind), caseTypes(M.Window), "params"),
-        .view => viewNotes(M.definition),
+        .view => viewNotes(M),
         .op => opNotes(M),
         .effect => effectNotes(M),
         .@"error" => errorNotes(M),
@@ -1105,25 +1105,26 @@ fn progressAs(comptime S: type, comptime d: anytype, comptime T: type) []const u
         "        ? (const " ++ P ++ " *)running->progress : NULL;\n}\n\n";
 }
 
-/// The types that the views of the machine `d` name as their view model and that pass
-/// something, each once, in the order of the first view that names it.
-fn viewModelTypes(comptime S: type, comptime d: anytype) []const type {
+/// The types that the views of the machine `M` have as their view model and that pass
+/// something, each once, in the order of the first view that has it.
+fn viewModelTypes(comptime M: type) []const type {
     var out: []const type = &.{};
-    for (d.views) |v| {
-        const T = v.view_model orelse continue;
-        if (pointer(S, T) != null and std.mem.indexOfScalar(type, out, T) == null) out = out ++ .{T};
+    for (M.view_models) |model| {
+        const T = model orelse continue;
+        if (pointer(Named(M), T) != null and std.mem.indexOfScalar(type, out, T) == null) out = out ++ .{T};
     }
     return out;
 }
 
-/// `$p_shown_as_<Type>`: the view model of a shown event as `T`, for each view of the machine `d`
+/// `$p_shown_as_<Type>`: the view model of a shown event as `T`, for each view of the machine `M`
 /// whose view model is a `T`.
-fn shownAs(comptime S: type, comptime d: anytype, comptime T: type) []const u8 {
+fn shownAs(comptime M: type, comptime T: type) []const u8 {
+    const S = Named(M);
     const P = pointer(S, T).?;
     var views: []const u8 = "";
     var tests: []const u8 = "";
-    for (d.views) |v| {
-        if (v.view_model != T) continue;
+    for (M.definition.views, M.view_models) |v, model| {
+        if (model != T) continue;
         const name = @tagName(v.name);
         views = views ++ (if (views.len == 0) "" else ", ") ++ name;
         const compare = "open->view_id == $P_VIEW_" ++ ident(name);
@@ -1175,18 +1176,18 @@ fn noted(
     return out;
 }
 
-fn viewNotes(comptime d: anytype) []const Id {
-    const S = SettingsOf(d);
+fn viewNotes(comptime M: type) []const Id {
+    const S = Named(M);
     var out: []const Id = &.{};
-    for (d.views) |v| out = out ++ .{Id{
+    for (M.definition.views, M.view_models) |v, model| out = out ++ .{Id{
         .name = @tagName(v.name),
-        .note = "params: " ++ pointee(S, v.params) ++ "; view model: " ++ pointee(S, v.view_model),
+        .note = "params: " ++ pointee(S, v.params) ++ "; view model: " ++ pointee(S, model),
     }};
     return out;
 }
 
 fn opNotes(comptime M: type) []const Id {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     const d = M.definition;
     var out: []const Id = &.{};
     for (d.operations) |o| out = out ++ .{Id{
@@ -1197,7 +1198,7 @@ fn opNotes(comptime M: type) []const Id {
 }
 
 fn effectNotes(comptime M: type) []const Id {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     var out: []const Id = &.{};
     for (M.definition.effects) |e| out = out ++ .{Id{
         .name = @tagName(e.name),
@@ -1208,7 +1209,7 @@ fn effectNotes(comptime M: type) []const Id {
 }
 
 fn sourceNotes(comptime M: type) []const Id {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     var out: []const Id = &.{};
     for (M.definition.sources) |s| {
         var named: []const u8 = "";
@@ -1223,7 +1224,7 @@ fn sourceNotes(comptime M: type) []const Id {
 }
 
 fn errorNotes(comptime M: type) []const Id {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     var out: []const Id = &.{};
     for (compile.tagNames(M.Error)) |name| out = out ++ .{Id{
         .name = name,
@@ -1233,9 +1234,10 @@ fn errorNotes(comptime M: type) []const Id {
 }
 
 /// The C type of `T` where a field or a parameter of it is declared, with
-/// `$p` for the prefix.
+/// `$p` for the prefix. An action of the machine is its id.
 fn cType(comptime S: type, comptime T: type) []const u8 {
     if (T == []const u8) return "char *";
+    if (T == S.Action) return "$p_action_id";
     return switch (@typeInfo(T)) {
         .bool => "uint8_t",
         .int => |i| std.fmt.comptimePrint("{s}int{d}_t", .{ if (i.signedness == .unsigned) "u" else "", i.bits }),
@@ -1273,6 +1275,8 @@ fn typesOf(comptime M: type) Types {
     @setEvalBranchQuota(10_000_000);
     var types: Types = .{ .enums = &.{}, .structs = &.{} };
     var seen: []const type = &.{};
+    // An action crosses as its id, which the header declares as a fixed type.
+    seen = seen ++ .{M.Action};
     for (M.crossing) |c| visit(c.T, &types, &seen);
     // The languages, and each value of the speech beside them, which a text and a word take,
     // whether or not a value of them crosses.
@@ -1289,7 +1293,7 @@ fn visit(comptime T: type, comptime types: *Types, comptime seen: *[]const type)
     switch (@typeInfo(T)) {
         .optional => |o| visit(o.child, types, seen),
         .pointer => |p| visit(p.child, types, seen),
-        .@"enum" => if (std.mem.indexOfScalar(type, types.enums, T) == null) {
+        .@"enum" => if (std.mem.indexOfScalar(type, types.enums ++ seen.*, T) == null) {
             types.enums = types.enums ++ .{T};
         },
         .@"struct" => |s| {
@@ -1316,16 +1320,19 @@ fn throughPointer(comptime F: type) bool {
     return @typeInfo(B) == .pointer;
 }
 
-/// The type of the settings of the machine `d`, `void` for none.
-fn SettingsOf(comptime d: anytype) type {
-    return d.settings orelse void;
+/// The types of the machine `M` the header names by a name of its own: its settings, `void` for
+/// none, and its actions, whose values cross as their ids.
+fn Named(comptime M: type) type {
+    return struct {
+        const Settings = M.Settings;
+        const Action = M.Action;
+    };
 }
 
-/// The C name of the type `T`, without the prefix, where `S` is the type of
-/// the settings, `void` for none: `settings` for that one, whatever it is
-/// called in Zig.
+/// The C name of the type `T`, without the prefix, where `S` is `Named` of the machine: `settings`
+/// for its settings, whatever they are called in Zig.
 fn cName(comptime S: type, comptime T: type) []const u8 {
-    if (S == T) return "settings";
+    if (S.Settings == T) return "settings";
     return ident(compile.shortName(T));
 }
 
@@ -1346,7 +1353,7 @@ fn upperOf(comptime text: []const u8) []const u8 {
 
 /// Fails the compilation if two things of the header need the same C name.
 fn checkNames(comptime M: type, comptime types: Types) void {
-    const S = SettingsOf(M.definition);
+    const S = Named(M);
     @setEvalBranchQuota(100_000_000);
     const d = M.definition;
     // Names that follow the prefix as it is, and those that follow it in capitals.
@@ -1399,9 +1406,9 @@ fn checkNames(comptime M: type, comptime types: Types) void {
         }
     }
     // The typed functions.
-    for (d.views) |v| {
+    for (d.views, M.view_models) |v, model| {
         const of = "the view " ++ @tagName(v.name);
-        if (pointer(S, v.view_model) != null) {
+        if (pointer(S, model) != null) {
             lower.add("shown_" ++ ident(@tagName(v.name)), of);
             lower.add("model_" ++ ident(@tagName(v.name)), of);
         }
@@ -1410,7 +1417,7 @@ fn checkNames(comptime M: type, comptime types: Types) void {
             lower.add("view_params_" ++ ident(@tagName(v.name)), of);
         }
     }
-    for (viewModelTypes(S, d)) |T| {
+    for (viewModelTypes(M)) |T| {
         lower.add("shown_as_" ++ cName(S, T), "the view model type " ++ @typeName(T));
         lower.add("model_as_" ++ cName(S, T), "the view model type " ++ @typeName(T));
     }

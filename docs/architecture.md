@@ -600,8 +600,9 @@ window (`Runtime(M).One`).
     model the app core builds of it, and a task's call, which follows no route; the time an
     interval posts; a view under others whose ground goes, left where it is by each kind of
     `otherwise`, under a question of a call that stays on top, and after a view over it that
-    rests on the same ground; and a machine whose conditions and what its call keeps are made
-    of the compiled machine in files that import none (`holds_of`, `keeps_of`)
+    rests on the same ground; and a machine whose conditions, what its call keeps and its views'
+    models are made of the compiled machine in files that import none (`holds_of`, `keeps_of`,
+    `view_model_of`), a model that holds an action crossing the C ABI as the action's id
   - Uses: A toy `App`; the test acts as the host. A machine that names no windows is driven
     through its one window, whose event the test reads (`test/one_window.zig`)
   - Zig: `test/runtime_test.zig`, `test/steps_test.zig`, `test/sources_test.zig`,
@@ -615,7 +616,7 @@ window (`Runtime(M).One`).
     `test/waiting_after_failure_test.zig`, `test/closed_by_route_test.zig`, `test/asks_test.zig`,
     `test/asks_cancelling_test.zig`, `test/fallbacks_test.zig`, `test/view_error_test.zig`,
     `test/app_error_test.zig`, `test/task_errors_test.zig`, `test/time_test.zig`,
-    `test/late_types_test.zig`, `test/cancel_of_test.zig`, `test/model_opens_test.zig`,
+    `test/late_types_test.zig`, `test/late_model_test.zig`, `test/cancel_of_test.zig`, `test/model_opens_test.zig`,
     `test/payload_names_test.zig`, `test/under_test.zig`, `test/over_test.zig`,
     `test/beside_test.zig`, `test/open_as_test.zig`, `test/withdrawn_test.zig`
 - App core
@@ -2402,7 +2403,8 @@ typedef struct app_withheld {
 } app_withheld;
 
 // An open view: app_model_<View> reads `view_model` as its struct, app_view_params_<View>
-// `params`. A shell draws its controls from it, whatever covers it.
+// `params`. A shell draws its controls from it, whatever covers it. An action a model holds is
+// its app_action_id.
 typedef struct app_open_view {
     app_view_id view_id;           // which view
     app_kind kind;                 // APP_KIND_MAIN, _DIALOG, _FOLDOUT, _POPOVER, _MENU
@@ -2891,7 +2893,10 @@ static inline const char *app_failed_text(app_Language language, app_failed_reas
   lists or a union without a tag, is a compile error of `abi.Abi` and of the header; the runtime
   and the simulator run on it.
 - **Names.** A struct is called as its Zig type without its namespace, a field as its field;
-  the settings are `app_settings`, whatever their Zig type is called.
+  the settings are `app_settings`, whatever their Zig type is called. A struct a function makes
+  of the compiled machine, as a `view_model_of` does, is called as the function: `Row(M)` is
+  `app_Row`. An action a model holds is its `app_action_id`, and the header declares no type of
+  the machine's actions.
   Only the types a value of the ABI has are declared. A character of a view, operation, error
   or case name that can't be part of a C identifier becomes `_`. Two things that need the same
   C name don't compile, and neither does a field of a declared struct, or a case with a value

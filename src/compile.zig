@@ -433,7 +433,7 @@ pub fn Compiled(comptime d: def.Machine) type {
         /// The params an open view holds.
         pub const ViewParams = UnionOf(View, namesOf(d.views), fieldTypes("params", d.views));
         /// What the shell renders for a view.
-        pub const ViewModel = UnionOf(View, namesOf(d.views), fieldTypes("view_model", d.views));
+        pub const ViewModel = UnionOf(View, namesOf(d.views), voidFor(view_models));
         /// The params of an operation's call.
         pub const OpParams = UnionOf(Operation, namesOf(d.operations), fieldTypes("params", d.operations));
         /// What a call of an operation is to do: its request, which
@@ -519,6 +519,15 @@ pub fn Compiled(comptime d: def.Machine) type {
         const kept: []const ?type = blk: {
             var out: [d.operations.len]?type = undefined;
             for (&out, d.operations) |*k, o| k.* = if (o.keeps_of) |of| of(@This()) else o.keeps;
+            const done = out;
+            break :blk &done;
+        };
+
+        /// The model of each view, in their order: the type it names in `view_model`, or what its
+        /// `view_model_of` gives for this machine; null for one without.
+        pub const view_models: []const ?type = blk: {
+            var out: [d.views.len]?type = undefined;
+            for (&out, d.views) |*t, v| t.* = if (v.view_model_of) |of| of(@This()) else v.view_model;
             const done = out;
             break :blk &done;
         };
@@ -1039,6 +1048,7 @@ pub fn Compiled(comptime d: def.Machine) type {
                 .conditions = conditions,
                 .holds = condition_functions,
                 .kept = kept,
+                .view_models = view_models,
             };
             break :blk check.problem(types, d, &tables);
         };
@@ -1156,10 +1166,10 @@ pub fn Compiled(comptime d: def.Machine) type {
         const crossings: Crossings = blk: {
             @setEvalBranchQuota(quota);
             var c: Crossings = .{};
-            for (d.views) |v| {
+            for (d.views, view_models) |v, model| {
                 const at = "views." ++ @tagName(v.name);
                 c = c.with(v.params, at ++ ".params");
-                c = c.with(v.view_model, at ++ ".view_model");
+                c = c.with(model, at ++ if (v.view_model_of != null) ".view_model_of" else ".view_model");
                 for (v.lists) |l| c = c.with(l.type, at ++ ".lists." ++ @tagName(l.name));
             }
             // The payloads in the order of `payload_types`.
@@ -3720,6 +3730,14 @@ pub const namesOf = check.namesOf;
 fn typesOf(comptime items: []const def.Typed) []const type {
     var out: [items.len]type = undefined;
     for (&out, items) |*T, item| T.* = item.type;
+    const done = out;
+    return &done;
+}
+
+/// Each of `types`, or `void` for null.
+fn voidFor(comptime types: []const ?type) []const type {
+    var out: [types.len]type = undefined;
+    for (&out, types) |*T, t| T.* = t orelse void;
     const done = out;
     return &done;
 }

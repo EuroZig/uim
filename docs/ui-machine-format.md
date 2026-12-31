@@ -164,9 +164,10 @@ have, a value of the wrong type and a missing required field are compile errors.
 - **Conditions** are declared in `conditions` with what they read, each a function of `holds`
   or of what `holds_of` gives, or one `bool` it is, and named where they are used:
   `.when = .isOpen` (section 6).
-- **What names the compiled machine** is a function of it: `holds_of` and an operation's
-  `keeps_of` take `M`, so the file that holds the functions or the type takes the machine as a
-  parameter and imports none, and the machine's file imports it without a loop.
+- **What names the compiled machine** is a function of it: `holds_of`, an operation's
+  `keeps_of` and a view's `view_model_of` take `M`, so the file that holds the functions or the
+  type takes the machine as a parameter and imports none, and the machine's file imports it
+  without a loop.
 - **Comments** are Zig comments.
 
 ### 1.2 Types
@@ -467,6 +468,10 @@ windows again, a route or an operation; a `.cancelOf` goes on as its target does
   carries the form in the view's entry (section 8)
 - `params`: The type of the params the view holds (section 3.2). Without it the view holds none
 - `view_model`: The type of the view model (section 3.4). Without it the view has none
+- `view_model_of`: The view model as a function of the compiled machine,
+  `pub fn Of(comptime M: type) type`, for a model that holds one of its types, such as
+  `M.Action` (section 3.4). It is checked as `view_model` is; a view gives `view_model` or
+  `view_model_of`, not both
 - `lists`: The long lists of the view model that `slice` reads, each with the type of its items
   (section 3.4). Without it the view has none
 - `requires`: `.{ .holds = .condition, .otherwise = target }`: the view is shown only while
@@ -857,6 +862,26 @@ and gives the type of their items.
   The machine doesn't change.
 - **One item type per name.** A list has the same item type in every view that names it
   (section 9).
+- **A model that holds the machine's types.** A model that names one of the compiled machine's
+  types, as a list of commands that holds the action each row sends, can't be a type the
+  machine's file names: the machine's types are made of that file. The view names a function of
+  the compiled machine in its place, `view_model_of`, in a file that imports no machine;
+  `uim.Compiled` calls it with itself, and `M.ViewModelOf(view)` is what it gives. The model may
+  hold `M.Action` and `M.Payload`, in a field or in the items of a list. In C an `M.Action` is
+  the action's id, a `$p_action_id`, as `$p_send` takes it.
+
+```zig
+// commands.zig, which imports no machine
+pub fn Of(comptime M: type) type {
+    return struct { rows: []const Row(M) = &.{} };
+}
+pub fn Row(comptime M: type) type {
+    return struct { label: []const u8, action: M.Action };
+}
+
+// the machine
+.{ .name = .Commands, .kind = .dialog, .view_model_of = @import("commands.zig").Of, .actions = &.{ … } },
+```
 
 ### 3.5 Windows
 
@@ -2363,8 +2388,9 @@ such as `views.Home.actions.open: reaches Item without its required params: id`:
 - Two params or payload fields of the same name have different types, other than `?` (section
   3.2). Two lists of the same name have different item types (section 3.4). Two payload types
   have the same name.
-- The state, a view's `params` or `view_model`, a payload, an operation's `params` or the
-  fields of a form are not a struct.
+- The state, a view's `params` or `view_model` (or what its `view_model_of` gives), a payload,
+  an operation's `params` or the fields of a form are not a struct. A view gives both
+  `view_model` and `view_model_of`.
 - `app_error_model` is not a struct, or is named where no operation's error can stay the app's
   (section 3.5), so no model would be built: `app_error_model: no operation's error stays the
   app's`.

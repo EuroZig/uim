@@ -379,7 +379,7 @@ fn typesOfNodes(comptime M: type) []const []const Typed {
                     .{ "Params", d.windows[i].params },
                     .{ "State", d.windows[i].state },
                 }) else &.{},
-                .view => typed(.{ .{ "Params", d.views[i].params }, .{ "View model", d.views[i].view_model } }),
+                .view => typed(.{ .{ "Params", d.views[i].params }, .{ "View model", M.view_models[i] } }),
                 .operation => typed(.{
                     .{ "Params", d.operations[i].params },
                     .{ "Request", d.operations[i].request },

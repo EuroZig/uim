@@ -5,7 +5,8 @@
 //! makes of the compiled machine (`holds_of`), for functions typed on the
 //! compiled machine's types; a condition that is one `bool` it reads has
 //! none (`Condition.is`). What a call keeps is a type too (`keeps`), or one
-//! made of the compiled machine (`keeps_of`). `Compiled` (compile.zig) checks
+//! made of the compiled machine (`keeps_of`), and so is a view's model
+//! (`view_model`, `view_model_of`). `Compiled` (compile.zig) checks
 //! one and builds what the runtime runs.
 //!
 //!     pub const machine: uim.Machine = .{
@@ -378,8 +379,13 @@ pub const View = struct {
     form: ?Name = null,
     /// The type of the params the view holds, a struct.
     params: ?type = null,
-    /// The type of the view model, a struct.
+    /// The type of the view model, a struct. A view gives this or `view_model_of`, not both.
     view_model: ?type = null,
+    /// The view model as a function of the compiled machine, which `Compiled`
+    /// calls with itself: for a model that holds one of its types, such as
+    /// `M.Action`, in a file that names no machine. What it gives is checked
+    /// as `view_model` is.
+    view_model_of: ?fn (comptime M: type) type = null,
     /// The long lists `slice` reads, each with the type of its items.
     lists: []const Typed = &.{},
     requires: ?Requires = null,

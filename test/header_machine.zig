@@ -1,7 +1,8 @@
 //! A machine whose header holds what typed_machine.zig's doesn't, for the shells of
 //! test/header/shapes.c and shapes.cpp: a struct that holds by value a struct that holds a list
 //! of it, lists of strings and of numbers, and strings and numbers as the values of an effect,
-//! a subject, a notification, an error and a source.
+//! a subject, a notification, an error and a source, and a view model made of the compiled
+//! machine that holds a list of its actions.
 
 const uim = @import("uim");
 
@@ -16,6 +17,22 @@ pub const File = struct {
     name: []const u8,
     in: Folder,
 };
+
+/// The model of the main view, for the compiled machine `C`: a row for each command it offers.
+fn Commands(comptime C: type) type {
+    return struct {
+        rows: []const Command(C) = &.{},
+    };
+}
+
+/// A command, for the compiled machine `C`: its label and the action it sends, which the header
+/// declares as the action's id.
+fn Command(comptime C: type) type {
+    return struct {
+        label: []const u8,
+        action: C.Action,
+    };
+}
 
 pub const machine: uim.Machine = .{
     .start = .to(.Home),
@@ -32,6 +49,7 @@ pub const machine: uim.Machine = .{
     .views = &.{.{
         .name = .Home,
         .kind = .main,
+        .view_model_of = Commands,
         .lists = &.{
             .{ .name = .names, .type = []const u8 },
             .{ .name = .sizes, .type = u64 },

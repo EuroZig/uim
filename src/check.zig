@@ -321,6 +321,9 @@ pub const Types = struct {
     /// What a call of each operation keeps, in their order: its `keeps`, or what its `keeps_of`
     /// gives for the compiled machine; null for one that keeps nothing.
     kept: []const ?type,
+    /// The model of each view, in their order: its `view_model`, or what its `view_model_of`
+    /// gives for the compiled machine; null for one without.
+    view_models: []const ?type,
 };
 
 /// The namespace of the conditions' functions of a machine that gives no `holds`.
@@ -680,11 +683,13 @@ fn Checker(comptime compiled: Types) type {
             if (c.actions("global", d.global, false, null, .global)) |p| return p;
             if (c.actions("app", d.app, false, null, .app)) |p| return p;
             if (payloads(d)) |p| return p;
-            for (d.views) |v| {
+            for (d.views, compiled.view_models) |v, model| {
                 const at = "views." ++ @tagName(v.name);
                 if (v.kind != .main and v.actions.len == 0 and !(v.global and d.global.len != 0))
                     return say(at, "a view that is not a main view needs an action, so it can be left", .{});
-                for (.{ v.params, v.view_model }) |T| if (T) |S| {
+                if (v.view_model != null and v.view_model_of != null)
+                    return say(at ++ ".view_model_of", "the view gives view_model too: it gives one of them", .{});
+                for (.{ v.params, model }) |T| if (T) |S| {
                     if (@typeInfo(S) != .@"struct") return say(at, "{s} must be a struct", .{@typeName(S)});
                 };
                 if (unique(at ++ ".lists", v.lists)) |p| return p;
@@ -3686,11 +3691,27 @@ pub fn Bare(comptime F: type) type {
     return if (@typeInfo(F) == .optional) @typeInfo(F).optional.child else F;
 }
 
-/// The name of `T` without its namespace.
+/// The name of `T` without its namespace. A type a function makes keeps its arguments, as in
+/// `Pair(u8)`, unless they name a namespace, as a compiled machine does: `Row(M)` is `Row`.
 pub fn shortName(comptime T: type) []const u8 {
-    const name = @typeName(T);
-    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return name;
-    return name[dot + 1 ..];
+    return comptime blk: {
+        const full = @typeName(T);
+        // The namespace ends at the last dot outside the arguments of a function.
+        var start = 0;
+        var depth = 0;
+        @setEvalBranchQuota(10 * full.len + 1000);
+        for (full, 0..) |ch, i| switch (ch) {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '.' => if (depth == 0) {
+                start = i + 1;
+            },
+            else => {},
+        };
+        const name = full[start..];
+        const open = std.mem.indexOfScalar(u8, name, '(') orelse break :blk name;
+        break :blk if (std.mem.indexOfScalar(u8, name[open..], '.') != null) name[0..open] else name;
+    };
 }
 
 /// Names with a value each, found at compile time by a hash of their bytes: a name looked up

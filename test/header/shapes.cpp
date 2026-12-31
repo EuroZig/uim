@@ -15,10 +15,22 @@ static void open_folder(s_core *core, const s_window &window) {
     s_send_open(core, window.id, window.revision, &folder);
 }
 
+/* The header declares no type of the machine's actions: an action a model holds is its id. */
+typedef int s_Action;
+
+/* Sends the action of the first command the main view's model lists, as the id it holds. */
+static void send_first_command(s_core *core, const s_window &window) {
+    const s_Commands *commands = s_shown_Home(&window);
+    if (!commands || commands->rows_len == 0) return;
+    const s_action_id *action = &commands->rows[0].action;
+    if (commands->rows[0].label) s_send(core, window.id, window.revision, *action, nullptr);
+}
+
 static void on_event(void *ctx, const s_event *event) {
     s_core *core = static_cast<s_core *>(ctx);
     if (event->shown && event->shown->windows_len != 0) {
         const s_window &window = event->shown->windows[0];
+        send_first_command(core, window);
         s_range *names = s_slice(core, window.id, window.revision, S_LIST_names, 0, 10);
         s_range *sizes = s_slice(core, window.id, window.revision, S_LIST_sizes, 0, 10);
         s_range *ratios = s_slice(core, window.id, window.revision, S_LIST_ratios, 0, 10);
