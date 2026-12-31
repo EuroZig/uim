@@ -786,9 +786,12 @@ pub fn build(b: *std.Build) void {
 
     // The shelf of docs/getting-started.md over its C ABI: the header of its machine, its core as
     // a library and a shell in C on both, which the test runs on a transcript in a folder of its
-    // own. `zig build shelf-c` runs that shell in a terminal, on the folder it runs in. Under the
-    // thread sanitizer the shell is built with it too, which links its runtime: the core's
-    // threads run under it behind the C ABI as they do in the tests.
+    // own. `zig build shelf-c` runs that shell in a terminal, on the folder it runs in. The core
+    // links libc, so that its threads are libc's: on Linux a library without libc starts its
+    // threads by Zig's own means, which need the thread-local storage that Zig's startup code
+    // sets up, and in a program that libc starts that code never runs. Under the thread
+    // sanitizer the shell is built with it too, which links its runtime: the core's threads run
+    // under it behind the C ABI as they do in the tests.
     if (target.result.os.tag != .windows) {
         const shelf_h = headerOf(b, b.path("src"), "shelf.h", b.path("examples/shelf/machine.zig"), &.{}, "shelf");
         const shelf_core = b.addLibrary(.{
@@ -798,6 +801,7 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path("examples/shelf/abi.zig"),
                 .target = target,
                 .optimize = optimize,
+                .link_libc = true,
                 .sanitize_thread = sanitize_thread,
                 .imports = &.{.{ .name = "uim", .module = uim }},
             }),

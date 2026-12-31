@@ -858,7 +858,10 @@ machine's `settings`, which the shell fills.
 
 A project's build writes the header of its machine with `addMachineHeader` (README.md, "Use in a
 project"); the example's build does the same with the library's own `headerOf`, and compiles
-`shell.c` on `shelf.h` and the core as a static library. What a shell over the C ABI does
+`shell.c` on `shelf.h` and the core as a static library. The library links libc, as a core's
+library for a shell in another language must on Linux: without it the core starts its threads
+by Zig's own means, which need the startup code of a Zig program, and a program in C has none.
+What a shell over the C ABI does
 otherwise than the shell in Zig is four things.
 
 **It creates the core with settings, then starts it with the callbacks**, whose context can be the
